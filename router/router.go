@@ -276,6 +276,8 @@ func Setup(h *handlers.Container) *gin.Engine {
 		bd.PATCH("/rrhh/tipos-bono/:id", h.AuthRequired, h.AdminSysRequired, h.PatchTipoBono)
 		// Productividad del personal (sin sueldos ni dinero): tambien lo ve coordinacion.
 		bd.GET("/rrhh/reportes/atenciones", h.AuthRequired, h.CoordinacionRequired, h.GetReporteAtencionesRRHH)
+		bd.GET("/rrhh/reportes/servicios-personal", h.AuthRequired, h.CoordinacionRequired, h.GetServiciosPersonalRRHH)
+		bd.GET("/rrhh/reportes/atenciones-persona", h.AuthRequired, h.CoordinacionRequired, h.GetAtencionesPersonaRRHH)
 		bd.GET("/reportes/financiero", h.AuthRequired, h.AdminSysRequired, h.GetReporteFinanciero)
 		bd.GET("/reportes/clientes", h.AuthRequired, h.AdminSysRequired, h.GetReporteClientes)
 		bd.GET("/reportes/clientes/detalle", h.AuthRequired, h.AdminSysRequired, h.GetReporteClientesDetalle)

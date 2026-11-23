@@ -14159,6 +14159,325 @@
                 }
             }
         },
+        "/bd/rrhh/reportes/atenciones-persona": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Lista paginada de las atenciones activas de una persona en el periodo (semanal, quincenal o mensual) que contiene a la fecha, con la reserva, el cliente, el servicio, el local y el horario de cada una. Sirve para revisar una por una las cifras de la tabla de servicios por personal: filtrando por servicio, el total coincide con su cantidad. persona es obligatoria y es la persona_clave del reporte. Siempre pagina: sin limit usa 50 y el maximo es 100. Por defecto de la mas reciente a la mas antigua. El cursor solo vale con los mismos filtros y orden que lo generaron. Requiere token Bearer con rol admin_sys o coordinacion.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "RRHH"
+                ],
+                "summary": "Atenciones que realizo una persona del personal",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003ctoken\u003e",
+                        "description": "Token Bearer",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "example": "e4",
+                        "description": "persona_clave de la persona (e\u003cid\u003e o n\u003cnombre\u003e)",
+                        "name": "persona",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "default": "mensual",
+                        "description": "semanal, quincenal o mensual",
+                        "name": "periodo",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cualquier dia del periodo, YYYY-MM-DD (por defecto hoy)",
+                        "name": "fecha",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "example": 1,
+                        "description": "ID del local; sin el, todos los locales",
+                        "name": "local_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "example": "s:masaje reductor",
+                        "description": "servicio_clave de un servicio (s:\u003cservicio\u003e o x); sin el, todos",
+                        "name": "servicio",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "example": "ana",
+                        "description": "Busqueda parcial por cliente o servicio, sin importar tildes ni mayusculas",
+                        "name": "busqueda",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "fecha",
+                            "cliente_nombre",
+                            "servicio",
+                            "minutos",
+                            "local_nombre"
+                        ],
+                        "type": "string",
+                        "example": "fecha",
+                        "description": "Campo por el que ordenar; sin el, la mas reciente primero",
+                        "name": "ordenar_por",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "asc",
+                            "desc"
+                        ],
+                        "type": "string",
+                        "example": "desc",
+                        "description": "Sentido del orden; solo con ordenar_por, por defecto asc",
+                        "name": "sentido",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "example": 50,
+                        "description": "Tamano de pagina (1-100); por defecto 50",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cursor opaco devuelto en paginacion.next_cursor",
+                        "name": "cursor",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "example": true,
+                        "description": "Incluye el total de registros y de paginas",
+                        "name": "include_total",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/utils.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handlers.atencionesPersonaResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Error de validacion: persona faltante o invalida, periodo, fecha, local_id o servicio invalidos, ordenar_por fuera de la lista, sentido distinto de asc o desc, limit fuera de rango o cursor de otros filtros",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Token requerido, invalido o expirado",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Usuario no autorizado",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Error interno del servidor",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/bd/rrhh/reportes/servicios-personal": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Tabla paginada con una fila por persona y servicio: cuantas veces cada persona realizo cada servicio en el periodo (semanal de lunes a domingo, quincenal del 1 al 15 y del 16 a fin de mes, o mensual) que contiene a la fecha, con su porcentaje sobre las atenciones de esa persona y la comparacion contra el periodo anterior. Solo cuenta atenciones activas; el servicio es el de la reserva (confirmado, si no el solicitado, si no el nombre) y las variantes de escritura (mayusculas, tildes, espacios) se cuentan juntas bajo servicio_clave. Las reservas sin servicio salen con servicio_clave \"x\" y servicio vacio. Nada se agrupa en \"otros\". Siempre pagina: sin limit usa 50 y el maximo es 100. Por defecto ordena por persona y, dentro de cada persona, del servicio que mas realizo al que menos; con ordenar_por el orden lo resuelve el servidor y los vacios van al final. El cursor solo vale con los mismos filtros y orden que lo generaron. Requiere token Bearer con rol admin_sys o coordinacion.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "RRHH"
+                ],
+                "summary": "Servicios que realizo cada persona del personal",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003ctoken\u003e",
+                        "description": "Token Bearer",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "default": "mensual",
+                        "description": "semanal, quincenal o mensual",
+                        "name": "periodo",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cualquier dia del periodo, YYYY-MM-DD (por defecto hoy)",
+                        "name": "fecha",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "example": 1,
+                        "description": "ID del local; sin el, todos los locales",
+                        "name": "local_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "example": "e4",
+                        "description": "persona_clave de una persona (e\u003cid\u003e o n\u003cnombre\u003e); sin ella, todo el personal",
+                        "name": "persona",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "example": "s:masaje reductor",
+                        "description": "servicio_clave de un servicio (s:\u003cservicio\u003e o x); sin el, todos los servicios",
+                        "name": "servicio",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "example": "masaje",
+                        "description": "Busqueda parcial por persona o servicio, sin importar tildes ni mayusculas",
+                        "name": "busqueda",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "nombre",
+                            "servicio",
+                            "cantidad",
+                            "participacion_pct",
+                            "cantidad_anterior",
+                            "variacion_pct",
+                            "clientes_distintos",
+                            "minutos_atendidos",
+                            "ultima_atencion"
+                        ],
+                        "type": "string",
+                        "example": "cantidad",
+                        "description": "Campo por el que ordenar; sin el, por persona y luego el mas realizado",
+                        "name": "ordenar_por",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "asc",
+                            "desc"
+                        ],
+                        "type": "string",
+                        "example": "desc",
+                        "description": "Sentido del orden; solo con ordenar_por, por defecto asc",
+                        "name": "sentido",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "example": 50,
+                        "description": "Tamano de pagina (1-100); por defecto 50",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cursor opaco devuelto en paginacion.next_cursor",
+                        "name": "cursor",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "example": true,
+                        "description": "Incluye el total de registros y de paginas",
+                        "name": "include_total",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/utils.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handlers.serviciosPersonalResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Error de validacion: periodo, fecha, local_id, persona o servicio invalidos, ordenar_por fuera de la lista, sentido distinto de asc o desc, limit fuera de rango o cursor de otros filtros",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Token requerido, invalido o expirado",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Usuario no autorizado",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Error interno del servidor",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/bd/rrhh/tipos-bono": {
             "get": {
                 "security": [
@@ -16611,6 +16930,27 @@
                     "items": {
                         "$ref": "#/definitions/cuenta.Reparto"
                     }
+                }
+            }
+        },
+        "handlers.atencionesPersonaResponse": {
+            "type": "object",
+            "properties": {
+                "paginacion": {
+                    "description": "Datos de paginacion; siempre viene",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/pagination.Metadata"
+                        }
+                    ]
+                },
+                "reporte": {
+                    "description": "Periodo y atenciones de esta pagina",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.AtencionesPersonaRRHH"
+                        }
+                    ]
                 }
             }
         },
@@ -20114,6 +20454,27 @@
                 }
             }
         },
+        "handlers.serviciosPersonalResponse": {
+            "type": "object",
+            "properties": {
+                "paginacion": {
+                    "description": "Datos de paginacion; siempre viene",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/pagination.Metadata"
+                        }
+                    ]
+                },
+                "reporte": {
+                    "description": "Periodo y filas de esta pagina",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.ServiciosPersonalRRHH"
+                        }
+                    ]
+                }
+            }
+        },
         "handlers.tipoBonoRequest": {
             "type": "object",
             "required": [
@@ -20491,6 +20852,76 @@
                 }
             }
         },
+        "models.AtencionPersona": {
+            "type": "object",
+            "properties": {
+                "atencion_id": {
+                    "description": "Atencion registrada",
+                    "type": "integer",
+                    "example": 120
+                },
+                "cliente_id": {
+                    "description": "Cliente vinculado a la reserva; null si la reserva no tiene cliente",
+                    "type": "integer",
+                    "example": 88
+                },
+                "cliente_nombre": {
+                    "description": "Nombre del cliente de la reserva (o su telefono si no tiene nombre)",
+                    "type": "string",
+                    "example": "Ana Perez"
+                },
+                "fecha": {
+                    "description": "Dia de la atencion (YYYY-MM-DD)",
+                    "type": "string",
+                    "example": "2026-11-10"
+                },
+                "hora_fin": {
+                    "description": "Hora de fin (HH:MM); null si no se registro",
+                    "type": "string",
+                    "example": "11:00"
+                },
+                "hora_inicio": {
+                    "description": "Hora de inicio (HH:MM); null si no se registro",
+                    "type": "string",
+                    "example": "10:00"
+                },
+                "local_id": {
+                    "description": "Local de la atencion; null si se escribio un lugar",
+                    "type": "integer",
+                    "example": 1
+                },
+                "local_nombre": {
+                    "description": "Nombre del local o lugar",
+                    "type": "string",
+                    "example": "SAN MARTIN"
+                },
+                "minutos": {
+                    "description": "Minutos entre inicio y fin; null si falta alguna hora",
+                    "type": "integer",
+                    "example": 60
+                },
+                "registrado_por": {
+                    "description": "Usuario que registro la atencion",
+                    "type": "string",
+                    "example": "recepcion.sm"
+                },
+                "reserva_id": {
+                    "description": "Reserva atendida",
+                    "type": "integer",
+                    "example": 5531
+                },
+                "servicio": {
+                    "description": "Servicio de la reserva; vacio si no tenia",
+                    "type": "string",
+                    "example": "Masaje reductor"
+                },
+                "servicio_clave": {
+                    "description": "Clave del servicio (la misma de la tabla de servicios por personal)",
+                    "type": "string",
+                    "example": "s:masaje reductor"
+                }
+            }
+        },
         "models.AtencionesDia": {
             "type": "object",
             "properties": {
@@ -20503,6 +20934,33 @@
                     "description": "Dia (YYYY-MM-DD)",
                     "type": "string",
                     "example": "2026-11-10"
+                }
+            }
+        },
+        "models.AtencionesPersonaRRHH": {
+            "type": "object",
+            "properties": {
+                "atenciones": {
+                    "description": "Atenciones de esta pagina",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.AtencionPersona"
+                    }
+                },
+                "desde": {
+                    "description": "Primer dia del periodo (YYYY-MM-DD)",
+                    "type": "string",
+                    "example": "2026-11-01"
+                },
+                "hasta": {
+                    "description": "Ultimo dia del periodo (YYYY-MM-DD)",
+                    "type": "string",
+                    "example": "2026-11-30"
+                },
+                "periodo": {
+                    "description": "Periodo pedido: semanal, quincenal o mensual",
+                    "type": "string",
+                    "example": "mensual"
                 }
             }
         },
@@ -22821,6 +23279,11 @@
                     "type": "number",
                     "example": 30.6
                 },
+                "persona_clave": {
+                    "description": "Clave de quien atendio (\"e\u003cid\u003e\" o \"n\u003cnombre\u003e\"); se pasa como persona a los reportes de servicios y atenciones",
+                    "type": "string",
+                    "example": "e4"
+                },
                 "posicion": {
                     "description": "Puesto en el ranking (1 = quien mas atendio)",
                     "type": "integer",
@@ -24352,6 +24815,128 @@
                 "visible_paciente_nuevo": {
                     "type": "boolean",
                     "example": true
+                }
+            }
+        },
+        "models.ServicioPersonal": {
+            "type": "object",
+            "properties": {
+                "cantidad": {
+                    "description": "Veces que realizo el servicio en el periodo",
+                    "type": "integer",
+                    "example": 14
+                },
+                "cantidad_anterior": {
+                    "description": "Veces que lo realizo en el periodo anterior",
+                    "type": "integer",
+                    "example": 10
+                },
+                "cargo": {
+                    "description": "Cargo del empleado",
+                    "type": "string",
+                    "example": "Masajista"
+                },
+                "clientes_distintos": {
+                    "description": "Clientes distintos a los que se lo realizo",
+                    "type": "integer",
+                    "example": 12
+                },
+                "duracion_promedio_min": {
+                    "description": "Duracion media en minutos de las atenciones con horario; 0 si ninguna tenia horario",
+                    "type": "number",
+                    "example": 60
+                },
+                "empleado_id": {
+                    "description": "Empleado de RRHH; null si se escribio un nombre que no esta en Empleados",
+                    "type": "integer",
+                    "example": 4
+                },
+                "locales": {
+                    "description": "Locales donde realizo este servicio en el periodo, separados por coma",
+                    "type": "string",
+                    "example": "SAN MARTIN"
+                },
+                "minutos_atendidos": {
+                    "description": "Minutos dedicados a este servicio (solo atenciones con horario)",
+                    "type": "integer",
+                    "example": 840
+                },
+                "nombre": {
+                    "description": "Nombre de quien atendio",
+                    "type": "string",
+                    "example": "Maria Rojas"
+                },
+                "participacion_pct": {
+                    "description": "Porcentaje de las atenciones de la persona que fueron este servicio",
+                    "type": "number",
+                    "example": 36.8
+                },
+                "persona_clave": {
+                    "description": "Clave de quien atendio: \"e\u003cid\u003e\" si es empleado de RRHH o \"n\u003cnombre\u003e\" si se escribio un nombre. Sirve para filtrar.",
+                    "type": "string",
+                    "example": "e4"
+                },
+                "servicio": {
+                    "description": "Servicio tal como se escribio mas veces; vacio si la reserva no tenia servicio",
+                    "type": "string",
+                    "example": "Masaje reductor"
+                },
+                "servicio_clave": {
+                    "description": "Clave del servicio sin mayusculas, tildes ni espacios de mas (\"s:\u003cservicio\u003e\"); \"x\" si la reserva no tenia servicio. Sirve para filtrar.",
+                    "type": "string",
+                    "example": "s:masaje reductor"
+                },
+                "total_persona": {
+                    "description": "Atenciones de la persona en el periodo, de todos sus servicios",
+                    "type": "integer",
+                    "example": 38
+                },
+                "ultima_atencion": {
+                    "description": "Fecha de la ultima vez que lo realizo en el periodo (YYYY-MM-DD)",
+                    "type": "string",
+                    "example": "2026-11-10"
+                },
+                "variacion_pct": {
+                    "description": "Cambio contra el periodo anterior en %; null si antes no lo realizo",
+                    "type": "number",
+                    "example": 40
+                }
+            }
+        },
+        "models.ServiciosPersonalRRHH": {
+            "type": "object",
+            "properties": {
+                "desde": {
+                    "description": "Primer dia del periodo (YYYY-MM-DD)",
+                    "type": "string",
+                    "example": "2026-11-01"
+                },
+                "desde_anterior": {
+                    "description": "Primer dia del periodo anterior con el que se compara",
+                    "type": "string",
+                    "example": "2026-10-01"
+                },
+                "filas": {
+                    "description": "Una fila por persona y servicio de esta pagina",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.ServicioPersonal"
+                    }
+                },
+                "hasta": {
+                    "description": "Ultimo dia del periodo (YYYY-MM-DD)",
+                    "type": "string",
+                    "example": "2026-11-30"
+                },
+                "hasta_anterior": {
+                    "description": "Ultimo dia del periodo anterior con el que se compara",
+                    "type": "string",
+                    "example": "2026-10-31"
+                },
+                "periodo": {
+                    "description": "Periodo pedido: semanal, quincenal o mensual",
+                    "type": "string",
+                    "example": "mensual"
                 }
             }
         },

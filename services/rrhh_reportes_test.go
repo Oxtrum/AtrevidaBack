@@ -130,3 +130,56 @@ func TestConstruirReporteAtencionesVacio(t *testing.T) {
 		t.Fatal("las listas vacias deben salir como [] y no null")
 	}
 }
+
+func TestRankingAgrupaVariantesDelServicioPorClave(t *testing.T) {
+	id := 7
+	fila := func(servicio, clave string) pgsqlrepo.AtencionReporteFila {
+		return pgsqlrepo.AtencionReporteFila{
+			Fecha: dia("2026-11-02"), EmpleadoID: &id, Nombre: "Rosa", PersonaClave: "e7",
+			Cliente: "c1", Servicio: servicio, ServicioClave: clave, LocalNombre: "SAN MARTIN",
+		}
+	}
+	actual := []pgsqlrepo.AtencionReporteFila{
+		fila("Depilación", "s:depilacion"),
+		fila("depilacion", "s:depilacion"),
+		fila("Depilación", "s:depilacion"),
+		fila("Facial", "s:facial"),
+		fila("Facial", "s:facial"),
+	}
+	general, _ := construirReporteAtenciones(actual, nil)
+	rosa := general.Ranking[0]
+	if rosa.PersonaClave != "e7" {
+		t.Fatalf("persona_clave = %q", rosa.PersonaClave)
+	}
+	// Las tres escrituras cuentan juntas y se muestra la que mas se repite.
+	if rosa.ServicioTop != "Depilación" || rosa.ServicioTopCantidad != 3 {
+		t.Fatalf("servicio top = %q x%d", rosa.ServicioTop, rosa.ServicioTopCantidad)
+	}
+}
+
+func TestFiltroReportePersonalValida(t *testing.T) {
+	cero := 0
+	casos := []struct {
+		f           FiltroReportePersonal
+		obligatoria bool
+		ok          bool
+	}{
+		{FiltroReportePersonal{}, false, true},
+		{FiltroReportePersonal{}, true, false},
+		{FiltroReportePersonal{Persona: "e4"}, true, true},
+		{FiltroReportePersonal{Persona: "nana perez"}, true, true},
+		{FiltroReportePersonal{Persona: "e0"}, true, false},
+		{FiltroReportePersonal{Persona: "4"}, true, false},
+		{FiltroReportePersonal{Servicio: "s:masaje"}, false, true},
+		{FiltroReportePersonal{Servicio: "x"}, false, true},
+		{FiltroReportePersonal{Servicio: "masaje"}, false, false},
+		{FiltroReportePersonal{Servicio: "s:"}, false, false},
+		{FiltroReportePersonal{LocalID: &cero}, false, false},
+		{FiltroReportePersonal{Offset: -1}, false, false},
+	}
+	for i, c := range casos {
+		if err := c.f.validar(c.obligatoria); (err == nil) != c.ok {
+			t.Errorf("caso %d %+v: err=%v, se esperaba ok=%v", i, c.f, err, c.ok)
+		}
+	}
+}

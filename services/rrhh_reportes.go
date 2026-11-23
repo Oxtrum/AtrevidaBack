@@ -68,6 +68,9 @@ func variacionPct(actual, anterior int) *float64 {
 
 // clavePersonal identifica a quien atendio: el empleado de RRHH o, si solo se escribio un nombre, ese nombre.
 func clavePersonal(f pgsqlrepo.AtencionReporteFila) string {
+	if f.PersonaClave != "" {
+		return f.PersonaClave
+	}
 	if f.EmpleadoID != nil {
 		return "e" + strconv.Itoa(*f.EmpleadoID)
 	}
@@ -88,9 +91,41 @@ type acumPersonal struct {
 	conHorario  int
 	dias        map[string]bool
 	clientes    map[string]bool
-	servicios   map[string]int
+	servicios   map[string]*acumServicio
 	locales     map[string]bool
 	ultimaFecha string
+}
+
+// acumServicio cuenta un servicio agrupado por su clave y como se escribio cada vez.
+type acumServicio struct {
+	n         int
+	variantes map[string]int
+}
+
+// nombre es la escritura que mas se repite; en empate, la primera en orden alfabetico.
+func (s *acumServicio) nombre() string {
+	mejor, veces := "", 0
+	for v, n := range s.variantes {
+		if n > veces || (n == veces && v < mejor) {
+			mejor, veces = v, n
+		}
+	}
+	return mejor
+}
+
+// agregarServicio suma el servicio de la atencion bajo su clave, para que "Masaje" y "masaje " cuenten juntos.
+func (p *acumPersonal) agregarServicio(f pgsqlrepo.AtencionReporteFila) {
+	clave := f.ServicioClave
+	if clave == "" {
+		clave = "s:" + strings.ToLower(strings.Join(strings.Fields(f.Servicio), " "))
+	}
+	s := p.servicios[clave]
+	if s == nil {
+		s = &acumServicio{variantes: map[string]int{}}
+		p.servicios[clave] = s
+	}
+	s.n++
+	s.variantes[f.Servicio]++
 }
 
 // bloqueAtenciones calcula las metricas de un ambito a partir de sus atenciones y las del periodo anterior.
@@ -117,7 +152,7 @@ func bloqueAtenciones(localID *int, localNombre string, actual, anterior []pgsql
 		k := clavePersonal(f)
 		p := personas[k]
 		if p == nil {
-			p = &acumPersonal{fila: f, dias: map[string]bool{}, clientes: map[string]bool{}, servicios: map[string]int{}, locales: map[string]bool{}}
+			p = &acumPersonal{fila: f, dias: map[string]bool{}, clientes: map[string]bool{}, servicios: map[string]*acumServicio{}, locales: map[string]bool{}}
 			personas[k] = p
 			orden = append(orden, k)
 		}
@@ -127,7 +162,7 @@ func bloqueAtenciones(localID *int, localNombre string, actual, anterior []pgsql
 		p.clientes[f.Cliente] = true
 		p.locales[f.LocalNombre] = true
 		if f.Servicio != "" {
-			p.servicios[f.Servicio]++
+			p.agregarServicio(f)
 		}
 		if dia > p.ultimaFecha {
 			p.ultimaFecha = dia
@@ -147,7 +182,7 @@ func bloqueAtenciones(localID *int, localNombre string, actual, anterior []pgsql
 	for _, k := range orden {
 		p := personas[k]
 		fila := models.PersonalAtenciones{
-			EmpleadoID: p.fila.EmpleadoID, Nombre: p.fila.Nombre, Cargo: p.fila.Cargo,
+			PersonaClave: k, EmpleadoID: p.fila.EmpleadoID, Nombre: p.fila.Nombre, Cargo: p.fila.Cargo,
 			Locales:            strings.Join(clavesOrdenadas(p.locales), ", "),
 			Atenciones:         p.atenciones,
 			ParticipacionPct:   redondear1(float64(p.atenciones) / float64(total) * 100),
@@ -162,9 +197,10 @@ func bloqueAtenciones(localID *int, localNombre string, actual, anterior []pgsql
 		if p.conHorario > 0 {
 			fila.DuracionPromedioMin = redondear1(p.minutos / float64(p.conHorario))
 		}
-		for servicio, n := range p.servicios {
-			if n > fila.ServicioTopCantidad || (n == fila.ServicioTopCantidad && servicio < fila.ServicioTop) {
-				fila.ServicioTop, fila.ServicioTopCantidad = servicio, n
+		for _, sv := range p.servicios {
+			servicio := sv.nombre()
+			if sv.n > fila.ServicioTopCantidad || (sv.n == fila.ServicioTopCantidad && servicio < fila.ServicioTop) {
+				fila.ServicioTop, fila.ServicioTopCantidad = servicio, sv.n
 			}
 		}
 		b.Ranking = append(b.Ranking, fila)
@@ -261,25 +297,7 @@ func construirReporteAtenciones(actual, anterior []pgsqlrepo.AtencionReporteFila
 // ReporteAtenciones devuelve el reporte de personal del periodo (semanal, quincenal o mensual) que contiene a fecha.
 // Sin fecha usa hoy en la zona horaria configurada.
 func (s *RRHHService) ReporteAtenciones(periodo, fecha string) (*models.ReporteAtencionesRRHH, error) {
-	periodo = strings.ToLower(strings.TrimSpace(periodo))
-	if periodo == "" {
-		periodo = PeriodoMensual
-	}
-	var ref time.Time
-	if fecha = strings.TrimSpace(fecha); fecha == "" {
-		cfg, err := s.config.Snapshot()
-		if err != nil {
-			return nil, err
-		}
-		ref = cfg.Hoy()
-	} else {
-		t, err := time.Parse(fechaISO, fecha)
-		if err != nil {
-			return nil, errors.New("fecha debe tener formato YYYY-MM-DD")
-		}
-		ref = t
-	}
-	desde, hasta, antDesde, antHasta, err := rangoPeriodoReporte(periodo, ref)
+	periodo, desde, hasta, antDesde, antHasta, err := s.periodoReporte(periodo, fecha)
 	if err != nil {
 		return nil, err
 	}
@@ -298,4 +316,155 @@ func (s *RRHHService) ReporteAtenciones(periodo, fecha string) (*models.ReporteA
 		DesdeAnterior: antDesde.Format(fechaISO), HastaAnterior: antHasta.Format(fechaISO),
 		General: general, Locales: locales,
 	}, nil
+}
+
+// periodoReporte normaliza el periodo (mensual por defecto) y devuelve su rango y el del periodo anterior.
+// Sin fecha usa hoy en la zona horaria configurada.
+func (s *RRHHService) periodoReporte(periodo, fecha string) (p string, desde, hasta, antDesde, antHasta time.Time, err error) {
+	p = strings.ToLower(strings.TrimSpace(periodo))
+	if p == "" {
+		p = PeriodoMensual
+	}
+	var ref time.Time
+	if fecha = strings.TrimSpace(fecha); fecha == "" {
+		cfg, cfgErr := s.config.Snapshot()
+		if cfgErr != nil {
+			err = cfgErr
+			return
+		}
+		ref = cfg.Hoy()
+	} else {
+		t, parseErr := time.Parse(fechaISO, fecha)
+		if parseErr != nil {
+			err = errors.New("fecha debe tener formato YYYY-MM-DD")
+			return
+		}
+		ref = t
+	}
+	desde, hasta, antDesde, antHasta, err = rangoPeriodoReporte(p, ref)
+	return
+}
+
+// ServiciosPersonalOrdenables son las columnas por las que se puede ordenar la tabla de servicios por personal.
+var ServiciosPersonalOrdenables = pgsqlrepo.ServiciosPersonalOrdenables
+
+// AtencionesPersonaOrdenables son las columnas por las que se puede ordenar el detalle de atenciones de una persona.
+var AtencionesPersonaOrdenables = pgsqlrepo.AtencionesPersonaOrdenables
+
+// FiltroReportePersonal son los filtros comunes de los reportes paginados de personal.
+type FiltroReportePersonal struct {
+	Periodo string
+	Fecha   string
+	// LocalID nil = todos los locales.
+	LocalID *int
+	// Persona "" = todas (obligatoria en el detalle de atenciones).
+	Persona string
+	// Servicio "" = todos.
+	Servicio   string
+	Busqueda   string
+	OrdenarPor string
+	OrdenDesc  bool
+	// Limit es cuantas filas leer desde Offset; 0 = todas.
+	Limit  int
+	Offset int
+	// Contar pide ademas el total de filas con estos filtros.
+	Contar bool
+}
+
+func (f FiltroReportePersonal) validar(personaObligatoria bool) error {
+	if f.LocalID != nil && *f.LocalID <= 0 {
+		return errors.New("local_id invalido")
+	}
+	if f.Offset < 0 || f.Limit < 0 {
+		return errors.New("paginacion invalida")
+	}
+	if f.Persona == "" && personaObligatoria {
+		return errors.New("persona es obligatoria")
+	}
+	if f.Persona != "" && !pgsqlrepo.ValidarPersonaClave(f.Persona) {
+		return errors.New("persona invalida: usa la persona_clave del reporte")
+	}
+	if f.Servicio != "" && !pgsqlrepo.ValidarServicioClave(f.Servicio) {
+		return errors.New("servicio invalido: usa la servicio_clave del reporte")
+	}
+	return nil
+}
+
+func minutosEnteros(m *float64) *int {
+	if m == nil {
+		return nil
+	}
+	v := int(math.Round(*m))
+	return &v
+}
+
+// ServiciosPorPersonal devuelve una pagina de la tabla persona × servicio del periodo y el total de filas
+// (solo si se pide). Cada fila dice cuantas veces la persona realizo el servicio; nada se agrupa en "otros".
+func (s *RRHHService) ServiciosPorPersonal(f FiltroReportePersonal) (*models.ServiciosPersonalRRHH, int, error) {
+	if err := f.validar(false); err != nil {
+		return nil, 0, err
+	}
+	periodo, desde, hasta, antDesde, antHasta, err := s.periodoReporte(f.Periodo, f.Fecha)
+	if err != nil {
+		return nil, 0, err
+	}
+	filas, total, err := s.repo.ServiciosPorPersonal(pgsqlrepo.FiltroServiciosPersonal{
+		Desde: desde, Hasta: hasta, AntDesde: antDesde, AntHasta: antHasta,
+		LocalID: f.LocalID, PersonaClave: f.Persona, ServicioClave: f.Servicio, Busqueda: f.Busqueda,
+		OrdenarPor: f.OrdenarPor, OrdenDesc: f.OrdenDesc, Limit: f.Limit, Offset: f.Offset,
+	}, f.Contar)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := &models.ServiciosPersonalRRHH{
+		Periodo: periodo, Desde: desde.Format(fechaISO), Hasta: hasta.Format(fechaISO),
+		DesdeAnterior: antDesde.Format(fechaISO), HastaAnterior: antHasta.Format(fechaISO),
+		Filas: make([]models.ServicioPersonal, 0, len(filas)),
+	}
+	for _, r := range filas {
+		fila := models.ServicioPersonal{
+			PersonaClave: r.PersonaClave, EmpleadoID: r.EmpleadoID, Nombre: r.Nombre, Cargo: r.Cargo, Locales: r.Locales,
+			ServicioClave: r.ServicioClave, Servicio: r.Servicio, Cantidad: r.Cantidad, TotalPersona: r.TotalPersona,
+			ParticipacionPct: r.ParticipacionPct, CantidadAnterior: r.CantidadAnterior, VariacionPct: r.VariacionPct,
+			ClientesDistintos: r.ClientesDistintos, MinutosAtendidos: int(math.Round(r.MinutosAtendidos)),
+			UltimaAtencion: r.UltimaAtencion.Format(fechaISO),
+		}
+		if r.DuracionPromedioMin != nil {
+			fila.DuracionPromedioMin = redondear1(*r.DuracionPromedioMin)
+		}
+		out.Filas = append(out.Filas, fila)
+	}
+	return out, total, nil
+}
+
+// AtencionesDePersona devuelve una pagina de las atenciones de una persona en el periodo y el total de filas
+// (solo si se pide), de la mas reciente a la mas antigua salvo que se pida otro orden.
+func (s *RRHHService) AtencionesDePersona(f FiltroReportePersonal) (*models.AtencionesPersonaRRHH, int, error) {
+	if err := f.validar(true); err != nil {
+		return nil, 0, err
+	}
+	periodo, desde, hasta, _, _, err := s.periodoReporte(f.Periodo, f.Fecha)
+	if err != nil {
+		return nil, 0, err
+	}
+	filas, total, err := s.repo.AtencionesDePersona(pgsqlrepo.FiltroAtencionesPersona{
+		Desde: desde, Hasta: hasta, LocalID: f.LocalID, PersonaClave: f.Persona, ServicioClave: f.Servicio,
+		Busqueda: f.Busqueda, OrdenarPor: f.OrdenarPor, OrdenDesc: f.OrdenDesc, Limit: f.Limit, Offset: f.Offset,
+	}, f.Contar)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := &models.AtencionesPersonaRRHH{
+		Periodo: periodo, Desde: desde.Format(fechaISO), Hasta: hasta.Format(fechaISO),
+		Atenciones: make([]models.AtencionPersona, 0, len(filas)),
+	}
+	for _, r := range filas {
+		out.Atenciones = append(out.Atenciones, models.AtencionPersona{
+			AtencionID: r.AtencionID, ReservaID: r.ReservaID, Fecha: r.Fecha.Format(fechaISO),
+			HoraInicio: r.HoraInicio, HoraFin: r.HoraFin, Minutos: minutosEnteros(r.Minutos),
+			ClienteID: r.ClienteID, ClienteNombre: r.ClienteNombre, Servicio: r.Servicio, ServicioClave: r.ServicioClave,
+			LocalID: r.LocalID, LocalNombre: r.LocalNombre, RegistradoPor: r.RegistradoPor,
+		})
+	}
+	return out, total, nil
 }

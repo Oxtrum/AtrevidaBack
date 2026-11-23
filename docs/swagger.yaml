@@ -865,6 +865,17 @@ definitions:
           $ref: '#/definitions/cuenta.Reparto'
         type: array
     type: object
+  handlers.atencionesPersonaResponse:
+    properties:
+      paginacion:
+        allOf:
+        - $ref: '#/definitions/pagination.Metadata'
+        description: Datos de paginacion; siempre viene
+      reporte:
+        allOf:
+        - $ref: '#/definitions/models.AtencionesPersonaRRHH'
+        description: Periodo y atenciones de esta pagina
+    type: object
   handlers.atencionesResponse:
     properties:
       atenciones:
@@ -3466,6 +3477,17 @@ definitions:
         example: 10
         type: integer
     type: object
+  handlers.serviciosPersonalResponse:
+    properties:
+      paginacion:
+        allOf:
+        - $ref: '#/definitions/pagination.Metadata'
+        description: Datos de paginacion; siempre viene
+      reporte:
+        allOf:
+        - $ref: '#/definitions/models.ServiciosPersonalRRHH'
+        description: Periodo y filas de esta pagina
+    type: object
   handlers.tipoBonoRequest:
     properties:
       descripcion:
@@ -3734,6 +3756,61 @@ definitions:
       unidad_medida:
         type: string
     type: object
+  models.AtencionPersona:
+    properties:
+      atencion_id:
+        description: Atencion registrada
+        example: 120
+        type: integer
+      cliente_id:
+        description: Cliente vinculado a la reserva; null si la reserva no tiene cliente
+        example: 88
+        type: integer
+      cliente_nombre:
+        description: Nombre del cliente de la reserva (o su telefono si no tiene nombre)
+        example: Ana Perez
+        type: string
+      fecha:
+        description: Dia de la atencion (YYYY-MM-DD)
+        example: "2026-11-10"
+        type: string
+      hora_fin:
+        description: Hora de fin (HH:MM); null si no se registro
+        example: "11:00"
+        type: string
+      hora_inicio:
+        description: Hora de inicio (HH:MM); null si no se registro
+        example: "10:00"
+        type: string
+      local_id:
+        description: Local de la atencion; null si se escribio un lugar
+        example: 1
+        type: integer
+      local_nombre:
+        description: Nombre del local o lugar
+        example: SAN MARTIN
+        type: string
+      minutos:
+        description: Minutos entre inicio y fin; null si falta alguna hora
+        example: 60
+        type: integer
+      registrado_por:
+        description: Usuario que registro la atencion
+        example: recepcion.sm
+        type: string
+      reserva_id:
+        description: Reserva atendida
+        example: 5531
+        type: integer
+      servicio:
+        description: Servicio de la reserva; vacio si no tenia
+        example: Masaje reductor
+        type: string
+      servicio_clave:
+        description: Clave del servicio (la misma de la tabla de servicios por personal)
+        example: s:masaje reductor
+        type: string
+    type: object
   models.AtencionesDia:
     properties:
       atenciones:
@@ -3743,6 +3820,26 @@ definitions:
       fecha:
         description: Dia (YYYY-MM-DD)
         example: "2026-11-10"
+        type: string
+    type: object
+  models.AtencionesPersonaRRHH:
+    properties:
+      atenciones:
+        description: Atenciones de esta pagina
+        items:
+          $ref: '#/definitions/models.AtencionPersona'
+        type: array
+      desde:
+        description: Primer dia del periodo (YYYY-MM-DD)
+        example: "2026-11-01"
+        type: string
+      hasta:
+        description: Ultimo dia del periodo (YYYY-MM-DD)
+        example: "2026-11-30"
+        type: string
+      periodo:
+        description: 'Periodo pedido: semanal, quincenal o mensual'
+        example: mensual
         type: string
     type: object
   models.CalendarioConsumoEvento:
@@ -5506,6 +5603,11 @@ definitions:
         description: Porcentaje de las atenciones del bloque
         example: 30.6
         type: number
+      persona_clave:
+        description: Clave de quien atendio ("e<id>" o "n<nombre>"); se pasa como
+          persona a los reportes de servicios y atenciones
+        example: e4
+        type: string
       posicion:
         description: Puesto en el ranking (1 = quien mas atendio)
         example: 1
@@ -6653,6 +6755,107 @@ definitions:
       visible_paciente_nuevo:
         example: true
         type: boolean
+    type: object
+  models.ServicioPersonal:
+    properties:
+      cantidad:
+        description: Veces que realizo el servicio en el periodo
+        example: 14
+        type: integer
+      cantidad_anterior:
+        description: Veces que lo realizo en el periodo anterior
+        example: 10
+        type: integer
+      cargo:
+        description: Cargo del empleado
+        example: Masajista
+        type: string
+      clientes_distintos:
+        description: Clientes distintos a los que se lo realizo
+        example: 12
+        type: integer
+      duracion_promedio_min:
+        description: Duracion media en minutos de las atenciones con horario; 0 si
+          ninguna tenia horario
+        example: 60
+        type: number
+      empleado_id:
+        description: Empleado de RRHH; null si se escribio un nombre que no esta en
+          Empleados
+        example: 4
+        type: integer
+      locales:
+        description: Locales donde realizo este servicio en el periodo, separados
+          por coma
+        example: SAN MARTIN
+        type: string
+      minutos_atendidos:
+        description: Minutos dedicados a este servicio (solo atenciones con horario)
+        example: 840
+        type: integer
+      nombre:
+        description: Nombre de quien atendio
+        example: Maria Rojas
+        type: string
+      participacion_pct:
+        description: Porcentaje de las atenciones de la persona que fueron este servicio
+        example: 36.8
+        type: number
+      persona_clave:
+        description: 'Clave de quien atendio: "e<id>" si es empleado de RRHH o "n<nombre>"
+          si se escribio un nombre. Sirve para filtrar.'
+        example: e4
+        type: string
+      servicio:
+        description: Servicio tal como se escribio mas veces; vacio si la reserva
+          no tenia servicio
+        example: Masaje reductor
+        type: string
+      servicio_clave:
+        description: Clave del servicio sin mayusculas, tildes ni espacios de mas
+          ("s:<servicio>"); "x" si la reserva no tenia servicio. Sirve para filtrar.
+        example: s:masaje reductor
+        type: string
+      total_persona:
+        description: Atenciones de la persona en el periodo, de todos sus servicios
+        example: 38
+        type: integer
+      ultima_atencion:
+        description: Fecha de la ultima vez que lo realizo en el periodo (YYYY-MM-DD)
+        example: "2026-11-10"
+        type: string
+      variacion_pct:
+        description: Cambio contra el periodo anterior en %; null si antes no lo realizo
+        example: 40
+        type: number
+    type: object
+  models.ServiciosPersonalRRHH:
+    properties:
+      desde:
+        description: Primer dia del periodo (YYYY-MM-DD)
+        example: "2026-11-01"
+        type: string
+      desde_anterior:
+        description: Primer dia del periodo anterior con el que se compara
+        example: "2026-10-01"
+        type: string
+      filas:
+        description: Una fila por persona y servicio de esta pagina
+        items:
+          $ref: '#/definitions/models.ServicioPersonal'
+        type: array
+      hasta:
+        description: Ultimo dia del periodo (YYYY-MM-DD)
+        example: "2026-11-30"
+        type: string
+      hasta_anterior:
+        description: Ultimo dia del periodo anterior con el que se compara
+        example: "2026-10-31"
+        type: string
+      periodo:
+        description: 'Periodo pedido: semanal, quincenal o mensual'
+        example: mensual
+        type: string
     type: object
   models.StockLocal:
     properties:
@@ -16624,6 +16827,250 @@ paths:
       security:
       - BearerAuth: []
       summary: Reporte de personal que mas atiende
+      tags:
+      - RRHH
+  /bd/rrhh/reportes/atenciones-persona:
+    get:
+      description: 'Lista paginada de las atenciones activas de una persona en el
+        periodo (semanal, quincenal o mensual) que contiene a la fecha, con la reserva,
+        el cliente, el servicio, el local y el horario de cada una. Sirve para revisar
+        una por una las cifras de la tabla de servicios por personal: filtrando por
+        servicio, el total coincide con su cantidad. persona es obligatoria y es la
+        persona_clave del reporte. Siempre pagina: sin limit usa 50 y el maximo es
+        100. Por defecto de la mas reciente a la mas antigua. El cursor solo vale
+        con los mismos filtros y orden que lo generaron. Requiere token Bearer con
+        rol admin_sys o coordinacion.'
+      parameters:
+      - default: Bearer <token>
+        description: Token Bearer
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: persona_clave de la persona (e<id> o n<nombre>)
+        example: e4
+        in: query
+        name: persona
+        required: true
+        type: string
+      - default: mensual
+        description: semanal, quincenal o mensual
+        in: query
+        name: periodo
+        type: string
+      - description: Cualquier dia del periodo, YYYY-MM-DD (por defecto hoy)
+        in: query
+        name: fecha
+        type: string
+      - description: ID del local; sin el, todos los locales
+        example: 1
+        in: query
+        name: local_id
+        type: integer
+      - description: servicio_clave de un servicio (s:<servicio> o x); sin el, todos
+        example: s:masaje reductor
+        in: query
+        name: servicio
+        type: string
+      - description: Busqueda parcial por cliente o servicio, sin importar tildes
+          ni mayusculas
+        example: ana
+        in: query
+        name: busqueda
+        type: string
+      - description: Campo por el que ordenar; sin el, la mas reciente primero
+        enum:
+        - fecha
+        - cliente_nombre
+        - servicio
+        - minutos
+        - local_nombre
+        example: fecha
+        in: query
+        name: ordenar_por
+        type: string
+      - description: Sentido del orden; solo con ordenar_por, por defecto asc
+        enum:
+        - asc
+        - desc
+        example: desc
+        in: query
+        name: sentido
+        type: string
+      - description: Tamano de pagina (1-100); por defecto 50
+        example: 50
+        in: query
+        name: limit
+        type: integer
+      - description: Cursor opaco devuelto en paginacion.next_cursor
+        in: query
+        name: cursor
+        type: string
+      - description: Incluye el total de registros y de paginas
+        example: true
+        in: query
+        name: include_total
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/utils.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/handlers.atencionesPersonaResponse'
+              type: object
+        "400":
+          description: 'Error de validacion: persona faltante o invalida, periodo,
+            fecha, local_id o servicio invalidos, ordenar_por fuera de la lista, sentido
+            distinto de asc o desc, limit fuera de rango o cursor de otros filtros'
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "401":
+          description: Token requerido, invalido o expirado
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "403":
+          description: Usuario no autorizado
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "500":
+          description: Error interno del servidor
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Atenciones que realizo una persona del personal
+      tags:
+      - RRHH
+  /bd/rrhh/reportes/servicios-personal:
+    get:
+      description: 'Tabla paginada con una fila por persona y servicio: cuantas veces
+        cada persona realizo cada servicio en el periodo (semanal de lunes a domingo,
+        quincenal del 1 al 15 y del 16 a fin de mes, o mensual) que contiene a la
+        fecha, con su porcentaje sobre las atenciones de esa persona y la comparacion
+        contra el periodo anterior. Solo cuenta atenciones activas; el servicio es
+        el de la reserva (confirmado, si no el solicitado, si no el nombre) y las
+        variantes de escritura (mayusculas, tildes, espacios) se cuentan juntas bajo
+        servicio_clave. Las reservas sin servicio salen con servicio_clave "x" y servicio
+        vacio. Nada se agrupa en "otros". Siempre pagina: sin limit usa 50 y el maximo
+        es 100. Por defecto ordena por persona y, dentro de cada persona, del servicio
+        que mas realizo al que menos; con ordenar_por el orden lo resuelve el servidor
+        y los vacios van al final. El cursor solo vale con los mismos filtros y orden
+        que lo generaron. Requiere token Bearer con rol admin_sys o coordinacion.'
+      parameters:
+      - default: Bearer <token>
+        description: Token Bearer
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - default: mensual
+        description: semanal, quincenal o mensual
+        in: query
+        name: periodo
+        type: string
+      - description: Cualquier dia del periodo, YYYY-MM-DD (por defecto hoy)
+        in: query
+        name: fecha
+        type: string
+      - description: ID del local; sin el, todos los locales
+        example: 1
+        in: query
+        name: local_id
+        type: integer
+      - description: persona_clave de una persona (e<id> o n<nombre>); sin ella, todo
+          el personal
+        example: e4
+        in: query
+        name: persona
+        type: string
+      - description: servicio_clave de un servicio (s:<servicio> o x); sin el, todos
+          los servicios
+        example: s:masaje reductor
+        in: query
+        name: servicio
+        type: string
+      - description: Busqueda parcial por persona o servicio, sin importar tildes
+          ni mayusculas
+        example: masaje
+        in: query
+        name: busqueda
+        type: string
+      - description: Campo por el que ordenar; sin el, por persona y luego el mas
+          realizado
+        enum:
+        - nombre
+        - servicio
+        - cantidad
+        - participacion_pct
+        - cantidad_anterior
+        - variacion_pct
+        - clientes_distintos
+        - minutos_atendidos
+        - ultima_atencion
+        example: cantidad
+        in: query
+        name: ordenar_por
+        type: string
+      - description: Sentido del orden; solo con ordenar_por, por defecto asc
+        enum:
+        - asc
+        - desc
+        example: desc
+        in: query
+        name: sentido
+        type: string
+      - description: Tamano de pagina (1-100); por defecto 50
+        example: 50
+        in: query
+        name: limit
+        type: integer
+      - description: Cursor opaco devuelto en paginacion.next_cursor
+        in: query
+        name: cursor
+        type: string
+      - description: Incluye el total de registros y de paginas
+        example: true
+        in: query
+        name: include_total
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/utils.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/handlers.serviciosPersonalResponse'
+              type: object
+        "400":
+          description: 'Error de validacion: periodo, fecha, local_id, persona o servicio
+            invalidos, ordenar_por fuera de la lista, sentido distinto de asc o desc,
+            limit fuera de rango o cursor de otros filtros'
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "401":
+          description: Token requerido, invalido o expirado
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "403":
+          description: Usuario no autorizado
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "500":
+          description: Error interno del servidor
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Servicios que realizo cada persona del personal
       tags:
       - RRHH
   /bd/rrhh/tipos-bono:
