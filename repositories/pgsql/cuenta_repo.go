@@ -33,16 +33,16 @@ const (
 
 	// Pagos que cubren cada cargo, agrupados por pago (un pago puede aplicarse en varias filas).
 	sqlPagosDeCargos = `
-		SELECT a.cargo_id, p.codigo_pago, COALESCE(p.tipo_pago, 'ajuste') AS tipo_pago, SUM(a.monto) AS monto
+		SELECT a.cargo_id, p.codigo_pago, p.tipo_pago, SUM(a.monto) AS monto
 		FROM pago_aplicaciones a
 		JOIN pagos p ON p.id = a.pago_id
 		WHERE a.cargo_id = ANY($1) AND a.anulado = FALSE
 		GROUP BY a.cargo_id, p.id, p.codigo_pago, p.tipo_pago
 		ORDER BY a.cargo_id, MIN(a.id)`
 
-	// Un ajuste de saldo no tiene metodo de pago (no entro dinero): se muestra como 'ajuste' junto con su motivo.
+	// Un ajuste de saldo no tiene metodo de pago (no entro dinero): su tipo_pago es 'ajuste' y trae su motivo.
 	sqlListarAbonos = `
-		SELECT p.codigo_pago, p.total_final AS monto, COALESCE(p.tipo_pago, 'ajuste') AS tipo_pago,
+		SELECT p.codigo_pago, p.total_final AS monto, p.tipo_pago,
 		       p.es_ajuste, COALESCE(p.motivo_ajuste, '') AS motivo_ajuste,
 		       p.fecha_creacion AS fecha_hecho, p.registrado_en,
 		       COALESCE((SELECT SUM(a.monto) FROM pago_aplicaciones a WHERE a.pago_id = p.id AND a.anulado = FALSE), 0) AS aplicado
@@ -372,6 +372,55 @@ func (r *CuentaRepo) CrearAbono(in AbonoInput) (string, error) {
 	}
 	if err := tx.Commit(); err != nil {
 		return "", fmt.Errorf("no se pudo registrar el abono")
+	}
+	return codigo, nil
+}
+
+// AjusteInput registra saldo a favor que el cliente ya tenia antes de la cuenta.
+type AjusteInput struct {
+	ClienteID   int
+	LocalID     int
+	LocalNombre string
+	Monto       float64
+	Motivo      string
+	// FechaHecho es la fecha del ajuste; nil usa el momento actual.
+	FechaHecho   *time.Time
+	CajeroID     *int
+	CajeroNombre string
+	CajeroUser   *string
+}
+
+// CrearAjuste suma saldo disponible al cliente sin registrar un ingreso. Es un abono marcado es_ajuste y sin
+// metodo de pago: las consultas de ventas, caja y finanzas lo excluyen, las de la cuenta lo cuentan. Devuelve el
+// codigo del pago.
+func (r *CuentaRepo) CrearAjuste(in AjusteInput) (string, error) {
+	tx, err := r.db.Beginx()
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+
+	cliente, err := clienteParaPago(tx, in.ClienteID)
+	if err != nil {
+		return "", err
+	}
+	var codigo string
+	err = tx.QueryRowx(`
+		INSERT INTO pagos (
+			local_id, local_nombre, cliente_id, cliente_nit, cliente_nombre,
+			subtotal, descuento, total_final, tipo_pago, estado, activo,
+			id_cajero, nombre_cajero, username_cajero, es_abono, es_ajuste, motivo_ajuste, fecha_creacion
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, 0, $6, 'ajuste', 'PAGADO', TRUE, $7, $8, $9, TRUE, TRUE, $10, COALESCE($11::timestamptz, NOW()))
+		RETURNING codigo_pago`,
+		in.LocalID, in.LocalNombre, in.ClienteID, cliente.NIT, cliente.Nombre,
+		in.Monto, in.CajeroID, in.CajeroNombre, in.CajeroUser, in.Motivo, in.FechaHecho,
+	).Scan(&codigo)
+	if err != nil {
+		return "", pagoInsertError(err)
+	}
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("no se pudo registrar el ajuste de saldo")
 	}
 	return codigo, nil
 }

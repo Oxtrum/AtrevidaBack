@@ -283,6 +283,7 @@ func (r *ReservasRepo) GetLocalIDByNombre(nombre string) (int, error) {
 func (r *ReservasRepo) GetResumenPagosReservas(f repository.FiltroResumenPagosReservas) (repository.ResumenPagosReservas, error) {
 	conditions := []string{
 		"p.activo = TRUE",
+		"p.es_ajuste = FALSE",
 		"p.estado = 'PAGADO'",
 		"p.fecha_creacion >= $1::date",
 		"p.fecha_creacion < ($2::date + INTERVAL '1 day')",

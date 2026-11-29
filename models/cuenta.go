@@ -76,8 +76,12 @@ type AbonoCliente struct {
 	CodigoPago string `db:"codigo_pago" json:"codigo_pago" example:"PAGO-000123"`
 	// Monto entregado.
 	Monto float64 `db:"monto" json:"monto" example:"500"`
-	// Metodo de pago: efectivo, tarjeta, qr o transferencia.
+	// Metodo de pago: efectivo, tarjeta, qr o transferencia; "ajuste" cuando es un ajuste de saldo (no entro dinero).
 	TipoPago string `db:"tipo_pago" json:"tipo_pago" example:"efectivo"`
+	// Si es un ajuste de saldo: saldo a favor previo a la cuenta, que suma al disponible pero no es un ingreso.
+	EsAjuste bool `db:"es_ajuste" json:"es_ajuste" example:"false"`
+	// Por que se ajusto el saldo; solo en ajustes.
+	MotivoAjuste string `db:"motivo_ajuste" json:"motivo_ajuste,omitempty" example:"Saldo registrado antes del sistema"`
 	// Fecha del hecho: cuando se entrego el dinero.
 	FechaHecho time.Time `db:"fecha_hecho" json:"fecha_hecho" example:"2026-10-25T12:00:00Z"`
 	// Momento real en que se registro; lo pone el servidor.

@@ -24,6 +24,7 @@ type cuentaStoreFake struct {
 	cargo       *pgsqlrepo.CargoInput
 	cargos      []pgsqlrepo.CargoInput
 	abono       *pgsqlrepo.AbonoInput
+	ajuste      *pgsqlrepo.AjusteInput
 	cobro       *pgsqlrepo.CobroInput
 	errCobro    error
 	anuladoID   int
@@ -435,5 +436,52 @@ func TestPostCargosClienteLoteCreaTodosYPideMonto(t *testing.T) {
 	}
 	if w := llamarCuenta(hCuenta(f).PostCargosClienteLote, params, `{"cargos":[]}`, adminCuenta); w.Code != http.StatusBadRequest {
 		t.Fatalf("lote vacio: status = %d, quiero 400", w.Code)
+	}
+}
+
+func (f *cuentaStoreFake) CrearAjuste(in pgsqlrepo.AjusteInput) (string, error) {
+	f.ajuste = &in
+	return "PAGO-000031", nil
+}
+
+func TestPostAjusteClienteRegistraElAjusteConMotivoYCajeroDelToken(t *testing.T) {
+	f := &cuentaStoreFake{existe: true}
+	body := `{"local_id":1,"local_nombre":"SAN MARTIN","monto":300,"motivo":"Saldo previo al sistema","fecha_hecho":"2026-10-25"}`
+	w := llamarCuenta(hCuenta(f).PostAjusteCliente, clienteSiete, body, adminCuenta)
+	if w.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body = %s", w.Code, w.Body.String())
+	}
+	a := f.ajuste
+	if a == nil || a.ClienteID != 7 || a.Monto != 300 || a.Motivo != "Saldo previo al sistema" || a.CajeroNombre != "admin" {
+		t.Fatalf("ajuste = %#v", a)
+	}
+	if !strings.Contains(w.Body.String(), "PAGO-000031") {
+		t.Fatalf("la respuesta debe traer el codigo: %s", w.Body.String())
+	}
+}
+
+func TestPostAjusteClienteRechazaDatosInvalidosComo400(t *testing.T) {
+	for _, body := range []string{
+		`{"local_id":1,"local_nombre":"SAN MARTIN","monto":0,"motivo":"x"}`,
+		`{"local_id":1,"local_nombre":"SAN MARTIN","monto":-10,"motivo":"x"}`,
+		`{"local_id":1,"local_nombre":"SAN MARTIN","monto":10,"motivo":"  "}`,
+		`{"local_id":1,"local_nombre":"SAN MARTIN","monto":10}`,
+		`{"local_id":1,"local_nombre":"SAN MARTIN","monto":10,"motivo":"x","fecha_hecho":"2999-01-01"}`,
+		`{"monto":10,"motivo":"x"}`,
+	} {
+		f := &cuentaStoreFake{existe: true}
+		w := llamarCuenta(hCuenta(f).PostAjusteCliente, clienteSiete, body, adminCuenta)
+		if w.Code != http.StatusBadRequest || f.ajuste != nil {
+			t.Fatalf("%s: status = %d, ajuste = %#v", body, w.Code, f.ajuste)
+		}
+	}
+}
+
+func TestPostAjusteClienteRespetaElLocalDelUsuario(t *testing.T) {
+	f := &cuentaStoreFake{existe: true}
+	body := `{"local_id":2,"local_nombre":"PASEO ARANJUEZ","monto":10,"motivo":"x"}`
+	w := llamarCuenta(hCuenta(f).PostAjusteCliente, clienteSiete, body, cajeroLocal1)
+	if w.Code != http.StatusForbidden || f.ajuste != nil {
+		t.Fatalf("un usuario de otro local no puede ajustar aqui: status = %d", w.Code)
 	}
 }

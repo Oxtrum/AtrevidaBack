@@ -25,6 +25,7 @@ type cuentaStore interface {
 	CrearAbono(in pgsqlrepo.AbonoInput) (string, error)
 	AplicarAbono(codigoPago string, clienteID int, aplicaciones []cuenta.Reparto) error
 	Cobrar(in pgsqlrepo.CobroInput) (pgsqlrepo.CobroResultado, error)
+	CrearAjuste(in pgsqlrepo.AjusteInput) (string, error)
 	ListarDeudores(f pgsqlrepo.FiltroDeudores) ([]models.DeudorCliente, error)
 	ContarDeudores(f pgsqlrepo.FiltroDeudores) (int, error)
 }
@@ -270,6 +271,62 @@ func (s *CuentaService) CrearAbono(in CrearAbonoInput) (string, error) {
 		Monto: redondearMonto2(in.Monto), TipoPago: tipoPago, FechaHecho: fechaHecho,
 		Aplicaciones: in.Aplicaciones,
 		CajeroID:     cajero.ID, CajeroNombre: cajero.Nombre, CajeroUser: cajero.Username,
+	})
+}
+
+// maxMotivoAjuste limita el texto del motivo de un ajuste de saldo.
+const maxMotivoAjuste = 300
+
+// CrearAjusteInput es el pedido de un ajuste de saldo: saldo a favor que el cliente ya tenia antes de la cuenta.
+type CrearAjusteInput struct {
+	ClienteID   int
+	LocalID     int
+	LocalNombre string
+	Monto       float64
+	// Motivo es requerido: queda como constancia de por que el saldo no nace de un pago.
+	Motivo string
+	// FechaHecho es la fecha del ajuste (YYYY-MM-DD, opcional; sin ella es ahora). No puede ser futura.
+	FechaHecho string
+	Cajero     CajeroAuditoriaInput
+}
+
+// CrearAjuste suma saldo disponible al cliente sin registrarlo como ingreso. Devuelve el codigo del pago.
+func (s *CuentaService) CrearAjuste(in CrearAjusteInput) (string, error) {
+	if in.ClienteID < 1 {
+		return "", errors.New("cliente_id es requerido")
+	}
+	if in.LocalID < 1 || strings.TrimSpace(in.LocalNombre) == "" {
+		return "", errors.New("local_id es requerido")
+	}
+	if math.IsNaN(in.Monto) || math.IsInf(in.Monto, 0) || redondearMonto2(in.Monto) <= 0 {
+		return "", errors.New("monto debe ser mayor a 0")
+	}
+	motivo := strings.TrimSpace(in.Motivo)
+	if motivo == "" {
+		return "", errors.New("motivo es requerido")
+	}
+	if len([]rune(motivo)) > maxMotivoAjuste {
+		return "", fmt.Errorf("motivo no puede superar %d caracteres", maxMotivoAjuste)
+	}
+	cajero, err := normalizarCajeroAuditoria(in.Cajero)
+	if err != nil {
+		return "", err
+	}
+	fechaHecho, err := resolverFechaHechoConfigurada(s.Config, s.Ahora, in.FechaHecho)
+	if err != nil {
+		return "", err
+	}
+	existe, err := s.store.ClienteExiste(in.ClienteID)
+	if err != nil {
+		return "", err
+	}
+	if !existe {
+		return "", errors.New("cliente no encontrado")
+	}
+	return s.store.CrearAjuste(pgsqlrepo.AjusteInput{
+		ClienteID: in.ClienteID, LocalID: in.LocalID, LocalNombre: strings.TrimSpace(in.LocalNombre),
+		Monto: redondearMonto2(in.Monto), Motivo: motivo, FechaHecho: fechaHecho,
+		CajeroID: cajero.ID, CajeroNombre: cajero.Nombre, CajeroUser: cajero.Username,
 	})
 }
 

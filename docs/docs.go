@@ -2740,6 +2740,103 @@ const docTemplate = `{
                 }
             }
         },
+        "/bd/clientes/{id}/ajustes": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Suma saldo disponible a un cliente que ya tenia saldo a favor antes de que existiera la cuenta. A diferencia de una recarga (POST /bd/clientes/{id}/cobros) NO es un ingreso: no entra en caja, ventas, finanzas ni reportes de dinero, porque el dinero ya se conto cuando el cliente lo entrego. El saldo queda disponible y se usa para cobrar como cualquier otro. Exige motivo y deja registrado quien lo hizo. Se anula como cualquier pago (DELETE /bd/pagos/{codigo_pago}). Requiere token Bearer con rol operativo (admin_sys, coordinacion o gerencia); un usuario limitado a un local solo puede usar el suyo.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Cuenta del cliente"
+                ],
+                "summary": "Ajustar saldo de un cliente",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003ctoken\u003e",
+                        "description": "Token Bearer",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "example": 7,
+                        "description": "ID del cliente",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Monto y motivo del ajuste",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.crearAjusteRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/utils.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handlers.abonoCreadoResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Error de validacion: monto no positivo, motivo vacio o muy largo, fecha_hecho futura",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Token requerido, invalido o expirado",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Rol sin permiso o local no permitido para el usuario",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Cliente no encontrado",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Error interno del servidor",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/bd/clientes/{id}/cargos": {
             "post": {
                 "security": [
@@ -17813,6 +17910,41 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.crearAjusteRequest": {
+            "type": "object",
+            "properties": {
+                "fecha_hecho": {
+                    "description": "Fecha del ajuste (YYYY-MM-DD). Opcional; sin ella es ahora. No puede ser futura.",
+                    "type": "string",
+                    "example": "2026-10-25"
+                },
+                "local_id": {
+                    "description": "Local al que se asocia el ajuste (el del cajero o gerente que lo registra).",
+                    "type": "integer",
+                    "example": 1
+                },
+                "local_nombre": {
+                    "description": "Nombre del local.",
+                    "type": "string",
+                    "example": "SAN MARTIN"
+                },
+                "monto": {
+                    "description": "Saldo a favor que el cliente ya tenia; debe ser mayor a 0.",
+                    "type": "number",
+                    "example": 300
+                },
+                "motivo": {
+                    "description": "Por que se ajusta el saldo (requerido, hasta 300 caracteres).",
+                    "type": "string",
+                    "example": "Saldo registrado antes del sistema"
+                },
+                "nombre": {
+                    "description": "Nombre de quien registra; si se omite se usa el username del token.",
+                    "type": "string",
+                    "example": "Juan Perez"
+                }
+            }
+        },
         "handlers.crearCargoRequest": {
             "type": "object",
             "properties": {
@@ -20775,6 +20907,11 @@ const docTemplate = `{
                     "type": "string",
                     "example": "PAGO-000123"
                 },
+                "es_ajuste": {
+                    "description": "Si es un ajuste de saldo: saldo a favor previo a la cuenta, que suma al disponible pero no es un ingreso.",
+                    "type": "boolean",
+                    "example": false
+                },
                 "fecha_hecho": {
                     "description": "Fecha del hecho: cuando se entrego el dinero.",
                     "type": "string",
@@ -20784,6 +20921,11 @@ const docTemplate = `{
                     "description": "Monto entregado.",
                     "type": "number",
                     "example": 500
+                },
+                "motivo_ajuste": {
+                    "description": "Por que se ajusto el saldo; solo en ajustes.",
+                    "type": "string",
+                    "example": "Saldo registrado antes del sistema"
                 },
                 "registrado_en": {
                     "description": "Momento real en que se registro; lo pone el servidor.",
@@ -20796,7 +20938,7 @@ const docTemplate = `{
                     "example": 100
                 },
                 "tipo_pago": {
-                    "description": "Metodo de pago: efectivo, tarjeta, qr o transferencia.",
+                    "description": "Metodo de pago: efectivo, tarjeta, qr o transferencia; \"ajuste\" cuando es un ajuste de saldo (no entro dinero).",
                     "type": "string",
                     "example": "efectivo"
                 }

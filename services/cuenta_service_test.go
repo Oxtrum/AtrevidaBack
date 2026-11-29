@@ -19,6 +19,7 @@ type cuentaFake struct {
 	totalCargos  float64
 	cargoCreado  *pgsqlrepo.CargoInput
 	abonoCreado  *pgsqlrepo.AbonoInput
+	ajusteCreado *pgsqlrepo.AjusteInput
 	cobro        *pgsqlrepo.CobroInput
 	anuladoID    int
 	anuladoMotivo string
@@ -334,5 +335,66 @@ func TestCobrarRechazaDatosInvalidos(t *testing.T) {
 		if f.cobro != nil {
 			t.Errorf("%s: no debe llegar al repositorio", c.nombre)
 		}
+	}
+}
+
+func (f *cuentaFake) CrearAjuste(in pgsqlrepo.AjusteInput) (string, error) {
+	f.ajusteCreado = &in
+	return "PAGO-000021", nil
+}
+
+func ajusteValido() CrearAjusteInput {
+	return CrearAjusteInput{
+		ClienteID: 7, LocalID: 1, LocalNombre: " SAN MARTIN ", Monto: 300.004, Motivo: "  Saldo previo al sistema ",
+		Cajero: CajeroAuditoriaInput{Nombre: "Juan"},
+	}
+}
+
+func TestCrearAjusteNormalizaYEnviaAlRepositorio(t *testing.T) {
+	f := &cuentaFake{existe: true}
+	codigo, err := servicioCuenta(f).CrearAjuste(ajusteValido())
+	if err != nil || codigo != "PAGO-000021" {
+		t.Fatalf("codigo=%q err=%v", codigo, err)
+	}
+	a := f.ajusteCreado
+	if a == nil || a.Monto != 300 || a.Motivo != "Saldo previo al sistema" || a.LocalNombre != "SAN MARTIN" || a.CajeroNombre != "Juan" {
+		t.Fatalf("ajuste = %#v", a)
+	}
+}
+
+func TestCrearAjusteRechazaDatosInvalidos(t *testing.T) {
+	casos := []struct {
+		nombre string
+		mutar  func(*CrearAjusteInput)
+		texto  string
+	}{
+		{"monto cero", func(i *CrearAjusteInput) { i.Monto = 0 }, "monto debe ser mayor a 0"},
+		{"monto que redondea a cero", func(i *CrearAjusteInput) { i.Monto = 0.004 }, "monto debe ser mayor a 0"},
+		{"monto negativo", func(i *CrearAjusteInput) { i.Monto = -5 }, "monto debe ser mayor a 0"},
+		{"sin motivo", func(i *CrearAjusteInput) { i.Motivo = "   " }, "motivo es requerido"},
+		{"motivo largo", func(i *CrearAjusteInput) { i.Motivo = strings.Repeat("a", 301) }, "no puede superar"},
+		{"sin local", func(i *CrearAjusteInput) { i.LocalID = 0 }, "local_id es requerido"},
+		{"sin cliente", func(i *CrearAjusteInput) { i.ClienteID = 0 }, "cliente_id es requerido"},
+		{"fecha futura", func(i *CrearAjusteInput) { i.FechaHecho = "2026-10-29" }, "no puede ser futura"},
+	}
+	for _, c := range casos {
+		f := &cuentaFake{existe: true}
+		in := ajusteValido()
+		c.mutar(&in)
+		_, err := servicioCuenta(f).CrearAjuste(in)
+		if err == nil || !strings.Contains(strings.ToLower(err.Error()), c.texto) {
+			t.Fatalf("%s: error = %v", c.nombre, err)
+		}
+		if f.ajusteCreado != nil {
+			t.Fatalf("%s: un ajuste invalido no debe llegar al repositorio", c.nombre)
+		}
+	}
+}
+
+func TestCrearAjusteDeUnClienteInexistente(t *testing.T) {
+	f := &cuentaFake{existe: false}
+	_, err := servicioCuenta(f).CrearAjuste(ajusteValido())
+	if err == nil || !strings.Contains(err.Error(), "cliente no encontrado") || f.ajusteCreado != nil {
+		t.Fatalf("error = %v, ajuste = %v", err, f.ajusteCreado)
 	}
 }

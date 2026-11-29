@@ -34,7 +34,7 @@ func (r *ReporteClientesRepo) PagosParaReporte(desde, hasta time.Time) ([]PagoCl
 		       COALESCE(l.nombre, p.local_nombre) AS local_nombre, p.cliente_id, p.total_final AS monto
 		FROM pagos p
 		LEFT JOIN locales l ON l.id = p.local_id
-		WHERE p.activo = TRUE AND p.estado = 'PAGADO'
+		WHERE p.activo = TRUE AND p.es_ajuste = FALSE AND p.estado = 'PAGADO'
 		  AND p.fecha_creacion >= $1 AND p.fecha_creacion < $2
 		ORDER BY p.fecha_creacion, p.id`, desde, hasta.AddDate(0, 0, 1))
 	if err != nil {
@@ -89,7 +89,7 @@ func (r *ReporteClientesRepo) ClientesConPrimeraActividad() ([]ClienteBasico, er
 		SELECT c.id, BTRIM(CONCAT_WS(' ', c.nombre, c.apellido)) AS nombre, COALESCE(c.numero_telefono, '') AS telefono,
 		       LEAST(
 		           (SELECT MIN((p.fecha_creacion AT TIME ZONE 'UTC')::date) FROM pagos p
-		            WHERE p.cliente_id = c.id AND p.activo = TRUE AND p.estado = 'PAGADO'),
+		            WHERE p.cliente_id = c.id AND p.activo = TRUE AND p.es_ajuste = FALSE AND p.estado = 'PAGADO'),
 		           (SELECT MIN(r.fecha) FROM reservas r
 		            WHERE r.cliente_id = c.id AND r.activo = TRUE AND UPPER(r.estado) = 'COMPLETADO')
 		       ) AS primera_actividad

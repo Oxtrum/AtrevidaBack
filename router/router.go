@@ -115,6 +115,7 @@ func Setup(h *handlers.Container) *gin.Engine {
 		bd.POST("/clientes/:id/cargos/lote", h.AuthRequired, h.PostCargosClienteLote)
 		bd.POST("/clientes/:id/cobros", h.AuthRequired, h.PostCobroCliente)
 		bd.POST("/clientes/:id/abonos", h.AuthRequired, h.PostAbonoCliente)
+		bd.POST("/clientes/:id/ajustes", h.AuthRequired, h.GerenciaRequired, h.PostAjusteCliente)
 		bd.POST("/clientes/:id/abonos/:codigo_pago/aplicaciones", h.AuthRequired, h.PostAplicacionesAbono)
 		bd.POST("/cargos/:id/anular", h.AuthRequired, h.GerenciaRequired, h.PostAnularCargo)
 		bd.GET("/cuentas/deudores", h.AuthRequired, h.GetDeudores)

@@ -820,7 +820,7 @@ func (r *FinanzasRepo) VentasPeriodo(desde, hasta time.Time, localID *int) (floa
 	var total float64
 	if err := r.db.Get(&total, fmt.Sprintf(`
 		SELECT COALESCE(SUM(p.total_final), 0) FROM pagos p
-		WHERE p.activo = TRUE AND p.estado = 'PAGADO'
+		WHERE p.activo = TRUE AND p.es_ajuste = FALSE AND p.estado = 'PAGADO'
 		  AND p.fecha_creacion >= $1 AND p.fecha_creacion < $2%s`, cond), args...); err != nil {
 		return 0, fmt.Errorf("error al sumar ventas del periodo: %w", err)
 	}
@@ -858,7 +858,7 @@ func (r *FinanzasRepo) Serie(desde, hasta time.Time, localID *int, porDia bool) 
 		), ven AS (
 			SELECT to_char(p.fecha_creacion, $3) AS periodo, SUM(p.total_final) AS ingresos
 			FROM pagos p
-			WHERE p.activo = TRUE AND p.estado = 'PAGADO'
+			WHERE p.activo = TRUE AND p.es_ajuste = FALSE AND p.estado = 'PAGADO'
 			  AND p.fecha_creacion >= $1 AND p.fecha_creacion < ($2::date + 1)%s GROUP BY 1
 		)
 		SELECT COALESCE(mov.periodo, ven.periodo) AS periodo,

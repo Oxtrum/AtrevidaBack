@@ -29,7 +29,7 @@ const flujoBaseSQL = `
 	       p.local_id, p.local_nombre, p.total_final AS monto, p.tipo_pago AS metodo_pago, p.estado,
 	       p.fecha_creacion AS ts, p.fecha_creacion::date AS fecha
 	FROM pagos p
-	WHERE p.activo = TRUE AND p.estado IN ('PAGADO', 'PENDIENTE')
+	WHERE p.activo = TRUE AND p.es_ajuste = FALSE AND p.estado IN ('PAGADO', 'PENDIENTE')
 	UNION ALL
 	SELECT 'mov-' || m.id, CASE WHEN m.compra_id IS NOT NULL THEN 'COMPRA'
 	                           WHEN m.naturaleza = 'INGRESO' THEN 'OTRO_INGRESO'

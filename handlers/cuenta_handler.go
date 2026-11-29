@@ -542,3 +542,68 @@ func (h *Container) GetDeudores(c *gin.Context) {
 	}
 	utils.Respond(c, http.StatusOK, deudoresResponse{Total: len(deudores), Deudores: deudores, Paginacion: metadata})
 }
+
+type crearAjusteRequest struct {
+	// Local al que se asocia el ajuste (el del cajero o gerente que lo registra).
+	LocalID *int `json:"local_id" example:"1"`
+	// Nombre del local.
+	LocalNombre string `json:"local_nombre" example:"SAN MARTIN"`
+	// Saldo a favor que el cliente ya tenia; debe ser mayor a 0.
+	Monto float64 `json:"monto" example:"300"`
+	// Por que se ajusta el saldo (requerido, hasta 300 caracteres).
+	Motivo string `json:"motivo" example:"Saldo registrado antes del sistema"`
+	// Fecha del ajuste (YYYY-MM-DD). Opcional; sin ella es ahora. No puede ser futura.
+	FechaHecho string `json:"fecha_hecho,omitempty" example:"2026-10-25"`
+	// Nombre de quien registra; si se omite se usa el username del token.
+	Nombre *string `json:"nombre,omitempty" example:"Juan Perez"`
+}
+
+// PostAjusteCliente godoc
+// @Summary Ajustar saldo de un cliente
+// @Description Suma saldo disponible a un cliente que ya tenia saldo a favor antes de que existiera la cuenta. A diferencia de una recarga (POST /bd/clientes/{id}/cobros) NO es un ingreso: no entra en caja, ventas, finanzas ni reportes de dinero, porque el dinero ya se conto cuando el cliente lo entrego. El saldo queda disponible y se usa para cobrar como cualquier otro. Exige motivo y deja registrado quien lo hizo. Se anula como cualquier pago (DELETE /bd/pagos/{codigo_pago}). Requiere token Bearer con rol operativo (admin_sys, coordinacion o gerencia); un usuario limitado a un local solo puede usar el suyo.
+// @Tags Cuenta del cliente
+// @Accept json
+// @Produce json
+// @Param Authorization header string true "Token Bearer" default(Bearer <token>)
+// @Param id path int true "ID del cliente" example(7)
+// @Param payload body crearAjusteRequest true "Monto y motivo del ajuste"
+// @Success 201 {object} utils.APIResponse{data=abonoCreadoResponse}
+// @Failure 400 {object} utils.APIResponse "Error de validacion: monto no positivo, motivo vacio o muy largo, fecha_hecho futura"
+// @Failure 401 {object} utils.APIResponse "Token requerido, invalido o expirado"
+// @Failure 403 {object} utils.APIResponse "Rol sin permiso o local no permitido para el usuario"
+// @Failure 404 {object} utils.APIResponse "Cliente no encontrado"
+// @Failure 500 {object} utils.APIResponse "Error interno del servidor"
+// @Security BearerAuth
+// @Router /bd/clientes/{id}/ajustes [post]
+func (h *Container) PostAjusteCliente(c *gin.Context) {
+	id, ok := pathInt(c, "id")
+	if !ok {
+		return
+	}
+	var req crearAjusteRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		utils.RespondError(c, http.StatusBadRequest, "body invalido")
+		return
+	}
+	if req.LocalID == nil {
+		utils.RespondError(c, http.StatusBadRequest, "local_id es requerido")
+		return
+	}
+	localID, ok := resolverLocalID(c, req.LocalID)
+	if !ok {
+		return
+	}
+	cajero, ok := cajeroAuditoriaFromRequest(c, req.Nombre)
+	if !ok {
+		return
+	}
+	codigo, err := h.Cuenta.CrearAjuste(services.CrearAjusteInput{
+		ClienteID: id, LocalID: *localID, LocalNombre: req.LocalNombre, Monto: req.Monto,
+		Motivo: req.Motivo, FechaHecho: req.FechaHecho, Cajero: cajero,
+	})
+	if err != nil {
+		respondCuentaError(c, err)
+		return
+	}
+	utils.Respond(c, http.StatusCreated, abonoCreadoResponse{CodigoPago: codigo}, "Saldo ajustado")
+}

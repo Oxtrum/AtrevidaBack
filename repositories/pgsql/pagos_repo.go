@@ -105,7 +105,8 @@ func (r *PagosRepo) CountPagos(filtro repository.FiltroPagos) (int, error) {
 }
 
 func pagoConditions(f repository.FiltroPagos) ([]string, []interface{}) {
-	conditions := []string{"1=1"}
+	// Un ajuste de saldo no es un pago: no se lista junto a las ventas (se ve y se anula desde la cuenta del cliente).
+	conditions := []string{"p.es_ajuste = FALSE"}
 	args := []interface{}{}
 	add := func(condition string, value interface{}) {
 		conditions = append(conditions, fmt.Sprintf(condition, len(args)+1))
@@ -464,6 +465,7 @@ func (r *PagosRepo) GetResumenPagos(filtro repository.FiltroResumenPagos) (repos
 	var result repository.PagoResumenAgregado
 	conditions := []string{
 		"p.activo = TRUE",
+		"p.es_ajuste = FALSE",
 		"p.estado = 'PAGADO'",
 		"p.fecha_creacion >= $1",
 		"p.fecha_creacion < $2",
@@ -695,6 +697,7 @@ const tipoLineaSQL = `CASE WHEN dp.item_id IS NOT NULL THEN 'INSUMO'
 func (r *PagosRepo) ListVentasDetalle(filtro repository.FiltroResumenPagos, limite int) ([]repository.VentaDetalleRow, error) {
 	conditions := []string{
 		"p.activo = TRUE",
+		"p.es_ajuste = FALSE",
 		"p.estado = 'PAGADO'",
 		"p.fecha_creacion >= $1",
 		"p.fecha_creacion < $2",
