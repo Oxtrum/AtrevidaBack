@@ -183,3 +183,36 @@ func TestFiltroReportePersonalValida(t *testing.T) {
 		}
 	}
 }
+
+func TestRankingSumaHorasSegunServicioYServicioMenos(t *testing.T) {
+	id := 7
+	min := func(v float64) *float64 { return &v }
+	fila := func(servicio string, minutosServicio *float64) pgsqlrepo.AtencionReporteFila {
+		return pgsqlrepo.AtencionReporteFila{
+			Fecha: dia("2026-11-02"), EmpleadoID: &id, Nombre: "Rosa", PersonaClave: "e7", Cliente: "c1",
+			Servicio: servicio, ServicioClave: "s:" + servicio, MinutosServicio: minutosServicio, LocalNombre: "SAN MARTIN",
+		}
+	}
+	actual := []pgsqlrepo.AtencionReporteFila{
+		fila("tirzepatida", min(30)), fila("tirzepatida", min(30)), fila("tirzepatida", min(30)),
+		fila("facial", min(50)), fila("facial", min(50)),
+		fila("botox", nil), // sin tiempo en el catalogo: no suma minutos
+	}
+	general, _ := construirReporteAtenciones(actual, nil)
+	rosa := general.Ranking[0]
+	if rosa.MinutosServicio != 190 || rosa.SinDuracionServicio != 1 || rosa.ServiciosDistintos != 3 {
+		t.Fatalf("horas segun servicio inesperadas: %+v", rosa)
+	}
+	if rosa.ServicioTop != "tirzepatida" || rosa.ServicioMenos != "botox" || rosa.ServicioMenosCantidad != 1 {
+		t.Fatalf("servicio mas/menos inesperado: %+v", rosa)
+	}
+	if general.Resumen.MinutosServicio != 190 || general.Resumen.SinDuracionServicio != 1 {
+		t.Fatalf("resumen inesperado: %+v", general.Resumen)
+	}
+
+	// Con un solo servicio no se repite como "menos realizado".
+	solo, _ := construirReporteAtenciones(actual[:3], nil)
+	if solo.Ranking[0].ServicioMenos != "" || solo.Ranking[0].ServicioMenosCantidad != 0 {
+		t.Fatalf("con un servicio no debe haber servicio_menos: %+v", solo.Ranking[0])
+	}
+}

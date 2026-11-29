@@ -3022,6 +3022,17 @@ definitions:
         - $ref: '#/definitions/models.PlanillaResumen'
         description: Totales de las planillas no anuladas del filtro
     type: object
+  handlers.rankingServiciosResponse:
+    properties:
+      paginacion:
+        allOf:
+        - $ref: '#/definitions/pagination.Metadata'
+        description: Datos de paginacion; siempre viene
+      reporte:
+        allOf:
+        - $ref: '#/definitions/models.RankingServiciosRRHH'
+        description: Periodo y filas de esta pagina
+    type: object
   handlers.reemplazarInsumosRequest:
     properties:
       insumos:
@@ -3793,6 +3804,11 @@ definitions:
       minutos:
         description: Minutos entre inicio y fin; null si falta alguna hora
         example: 60
+        type: integer
+      minutos_servicio:
+        description: Tiempo que el catalogo asigna a su servicio, en minutos; null
+          si no esta en el catalogo o no tiene tiempo
+        example: 50
         type: integer
       registrado_por:
         description: Usuario que registro la atencion
@@ -5595,6 +5611,11 @@ definitions:
         description: Minutos atendidos (solo atenciones con horario)
         example: 2280
         type: integer
+      minutos_servicio:
+        description: Minutos de trabajo segun el tiempo que el catalogo asigna a cada
+          servicio que atendio
+        example: 1900
+        type: integer
       nombre:
         description: Nombre de quien atendio
         example: Maria Rojas
@@ -5616,6 +5637,14 @@ definitions:
         description: Atenciones por dia trabajado
         example: 1.9
         type: number
+      servicio_menos:
+        description: Servicio que menos realizo; vacio si realizo un solo servicio
+        example: Maderoterapia
+        type: string
+      servicio_menos_cantidad:
+        description: Veces que realizo ese servicio; 0 si realizo un solo servicio
+        example: 1
+        type: integer
       servicio_top:
         description: Servicio que mas realizo
         example: Masaje reductor
@@ -5623,6 +5652,15 @@ definitions:
       servicio_top_cantidad:
         description: Veces que realizo ese servicio
         example: 14
+        type: integer
+      servicios_distintos:
+        description: Servicios distintos que realizo
+        example: 5
+        type: integer
+      sin_duracion_servicio:
+        description: Atenciones suyas cuyo servicio no esta en el catalogo o no tiene
+          tiempo
+        example: 0
         type: integer
       ultima_atencion:
         description: Fecha de su ultima atencion del periodo (YYYY-MM-DD)
@@ -6066,6 +6104,34 @@ definitions:
         example: 43557
         type: number
     type: object
+  models.RankingServiciosRRHH:
+    properties:
+      desde:
+        description: Primer dia del periodo (YYYY-MM-DD)
+        example: "2026-11-01"
+        type: string
+      desde_anterior:
+        description: Primer dia del periodo anterior con el que se compara
+        example: "2026-10-01"
+        type: string
+      filas:
+        description: Una fila por servicio de esta pagina
+        items:
+          $ref: '#/definitions/models.ServicioRanking'
+        type: array
+      hasta:
+        description: Ultimo dia del periodo (YYYY-MM-DD)
+        example: "2026-11-30"
+        type: string
+      hasta_anterior:
+        description: Ultimo dia del periodo anterior con el que se compara
+        example: "2026-10-31"
+        type: string
+      periodo:
+        description: 'Periodo pedido: semanal, quincenal o mensual'
+        example: mensual
+        type: string
+    type: object
   models.RegistradorAtenciones:
     properties:
       participacion_pct:
@@ -6492,6 +6558,11 @@ definitions:
           y fin
         example: 7440
         type: integer
+      minutos_servicio:
+        description: Minutos de trabajo segun el tiempo que el catalogo asigna a cada
+          servicio atendido
+        example: 6200
+        type: integer
       personal:
         description: Personas distintas que atendieron
         example: 6
@@ -6504,6 +6575,11 @@ definitions:
         description: Atenciones por persona
         example: 20.7
         type: number
+      sin_duracion_servicio:
+        description: Atenciones cuyo servicio no esta en el catalogo o no tiene tiempo;
+          no suman a minutos_servicio
+        example: 2
+        type: integer
       sin_horario:
         description: Atenciones registradas sin hora de inicio o fin
         example: 3
@@ -6779,6 +6855,11 @@ definitions:
           ninguna tenia horario
         example: 60
         type: number
+      duracion_servicio_min:
+        description: Tiempo del servicio en el catalogo, en minutos; null si no esta
+          en el catalogo o no tiene tiempo
+        example: 50
+        type: integer
       empleado_id:
         description: Empleado de RRHH; null si se escribio un nombre que no esta en
           Empleados
@@ -6792,6 +6873,11 @@ definitions:
       minutos_atendidos:
         description: Minutos dedicados a este servicio (solo atenciones con horario)
         example: 840
+        type: integer
+      minutos_servicio:
+        description: Minutos de trabajo segun el tiempo del servicio en el catalogo
+          (veces x tiempo del servicio)
+        example: 700
         type: integer
       nombre:
         description: Nombre de quien atendio
@@ -6816,6 +6902,11 @@ definitions:
           ("s:<servicio>"); "x" si la reserva no tenia servicio. Sirve para filtrar.
         example: s:masaje reductor
         type: string
+      sin_duracion_servicio:
+        description: Veces que no se pudo sumar porque el servicio no tiene tiempo
+          en el catalogo
+        example: 0
+        type: integer
       total_persona:
         description: Atenciones de la persona en el periodo, de todos sus servicios
         example: 38
@@ -6827,6 +6918,110 @@ definitions:
       variacion_pct:
         description: Cambio contra el periodo anterior en %; null si antes no lo realizo
         example: 40
+        type: number
+    type: object
+  models.ServicioRanking:
+    properties:
+      atenciones:
+        description: Veces que se atendio en el periodo
+        example: 120
+        type: integer
+      atenciones_anterior:
+        description: Veces que se atendio en el periodo anterior
+        example: 98
+        type: integer
+      clientes_distintos:
+        description: Clientes distintos a los que se les realizo
+        example: 70
+        type: integer
+      duracion_servicio_min:
+        description: Tiempo del servicio en el catalogo, en minutos; null si no esta
+          en el catalogo o no tiene tiempo
+        example: 30
+        type: integer
+      menos_cantidad:
+        description: Veces que lo atendio quien menos lo atendio; null si lo atendio
+          una sola persona
+        example: 5
+        type: integer
+      menos_cargo:
+        description: Cargo de quien menos lo atendio
+        example: Enfermera
+        type: string
+      menos_empleado_id:
+        description: Empleado de RRHH de quien menos lo atendio
+        example: 7
+        type: integer
+      menos_nombre:
+        description: Nombre de quien menos lo atendio; null si lo atendio una sola
+          persona
+        example: Lucia Vargas
+        type: string
+      menos_persona_clave:
+        description: Quien menos lo atendio (persona_clave); null si lo atendio una
+          sola persona
+        example: e7
+        type: string
+      minutos_servicio:
+        description: Minutos de trabajo segun el tiempo del servicio en el catalogo
+        example: 3600
+        type: integer
+      participacion_pct:
+        description: Porcentaje de todas las atenciones del periodo
+        example: 62.9
+        type: number
+      personas:
+        description: Personas distintas que lo atendieron
+        example: 3
+        type: integer
+      servicio:
+        description: Servicio tal como se escribio mas veces; vacio si la reserva
+          no tenia servicio
+        example: Tirzepatida
+        type: string
+      servicio_clave:
+        description: Clave del servicio ("s:<servicio>" o "x" si la reserva no tenia
+          servicio); la misma de los otros reportes
+        example: s:tirzepatida
+        type: string
+      sin_duracion_servicio:
+        description: Atenciones que no suman minutos porque el servicio no tiene tiempo
+          en el catalogo
+        example: 0
+        type: integer
+      top_cantidad:
+        description: Veces que lo atendio quien mas lo atendio
+        example: 70
+        type: integer
+      top_cargo:
+        description: Cargo de quien mas lo atendio
+        example: Enfermera
+        type: string
+      top_empleado_id:
+        description: Empleado de RRHH de quien mas lo atendio; null si es un nombre
+          escrito
+        example: 4
+        type: integer
+      top_nombre:
+        description: Nombre de quien mas lo atendio
+        example: Maria Rojas
+        type: string
+      top_participacion_pct:
+        description: Porcentaje de las atenciones del servicio que hizo quien mas
+          lo atendio
+        example: 58.3
+        type: number
+      top_persona_clave:
+        description: Quien mas lo atendio (persona_clave)
+        example: e4
+        type: string
+      ultima_atencion:
+        description: Ultima vez que se atendio en el periodo (YYYY-MM-DD)
+        example: "2026-11-25"
+        type: string
+      variacion_pct:
+        description: Cambio contra el periodo anterior en %; null si antes no se atendio
+        example: 22.4
         type: number
     type: object
   models.ServiciosPersonalRRHH:
@@ -16944,6 +17139,136 @@ paths:
       security:
       - BearerAuth: []
       summary: Atenciones que realizo una persona del personal
+      tags:
+      - RRHH
+  /bd/rrhh/reportes/servicios:
+    get:
+      description: 'Tabla paginada con una fila por servicio atendido en el periodo
+        (semanal de lunes a domingo, quincenal del 1 al 15 y del 16 a fin de mes,
+        o mensual) que contiene a la fecha: cuantas veces se atendio, su % sobre todas
+        las atenciones, las horas de trabajo que suma segun el tiempo del servicio
+        en el catalogo, cuantas personas lo atendieron, quien lo atendio mas y quien
+        menos (null si lo atendio una sola persona; en empate, el primero por nombre)
+        y la comparacion contra el periodo anterior. El tiempo del servicio se toma
+        del catalogo de servicios por el nombre del servicio de la reserva (sin mayusculas,
+        tildes ni espacios de mas); si hay varios con ese nombre se prefiere el que
+        tiene tiempo, el del local de la atencion y el activo. Las atenciones cuyo
+        servicio no esta en el catalogo o no tiene tiempo no suman minutos y se cuentan
+        en sin_duracion_servicio. Solo cuenta atenciones activas. Nada se agrupa en
+        "otros". Siempre pagina: sin limit usa 50 y el maximo es 100. Por defecto,
+        del servicio mas atendido al menos atendido. El cursor solo vale con los mismos
+        filtros y orden que lo generaron. Requiere token Bearer con rol admin_sys
+        o coordinacion.'
+      parameters:
+      - default: Bearer <token>
+        description: Token Bearer
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - default: mensual
+        description: semanal, quincenal o mensual
+        in: query
+        name: periodo
+        type: string
+      - description: Cualquier dia del periodo, YYYY-MM-DD (por defecto hoy)
+        in: query
+        name: fecha
+        type: string
+      - description: ID del local; sin el, todos los locales
+        example: 1
+        in: query
+        name: local_id
+        type: integer
+      - description: persona_clave de una persona (e<id> o n<nombre>); sin ella, todo
+          el personal
+        example: e4
+        in: query
+        name: persona
+        type: string
+      - description: servicio_clave de un servicio (s:<servicio> o x); sin el, todos
+          los servicios
+        example: s:tirzepatida
+        in: query
+        name: servicio
+        type: string
+      - description: Busqueda parcial por servicio, sin importar tildes ni mayusculas
+        example: tirze
+        in: query
+        name: busqueda
+        type: string
+      - description: Campo por el que ordenar; sin el, el mas atendido primero
+        enum:
+        - servicio
+        - duracion_servicio_min
+        - atenciones
+        - participacion_pct
+        - atenciones_anterior
+        - variacion_pct
+        - minutos_servicio
+        - personas
+        - clientes_distintos
+        - top_nombre
+        - ultima_atencion
+        example: minutos_servicio
+        in: query
+        name: ordenar_por
+        type: string
+      - description: Sentido del orden; solo con ordenar_por, por defecto asc
+        enum:
+        - asc
+        - desc
+        example: desc
+        in: query
+        name: sentido
+        type: string
+      - description: Tamano de pagina (1-100); por defecto 50
+        example: 50
+        in: query
+        name: limit
+        type: integer
+      - description: Cursor opaco devuelto en paginacion.next_cursor
+        in: query
+        name: cursor
+        type: string
+      - description: Incluye el total de registros y de paginas
+        example: true
+        in: query
+        name: include_total
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/utils.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/handlers.rankingServiciosResponse'
+              type: object
+        "400":
+          description: 'Error de validacion: periodo, fecha, local_id, persona o servicio
+            invalidos, ordenar_por fuera de la lista, sentido distinto de asc o desc,
+            limit fuera de rango o cursor de otros filtros'
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "401":
+          description: Token requerido, invalido o expirado
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "403":
+          description: Usuario no autorizado
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "500":
+          description: Error interno del servidor
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Servicios del periodo y quien los atiende mas y menos
       tags:
       - RRHH
   /bd/rrhh/reportes/servicios-personal:

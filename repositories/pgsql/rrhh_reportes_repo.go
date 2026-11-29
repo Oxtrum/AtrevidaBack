@@ -26,7 +26,35 @@ const (
 // "x" es una atencion cuya reserva no tiene servicio.
 var servicioClaveSQL = fmt.Sprintf(`CASE WHEN %[1]s = '' THEN 'x' ELSE 's:' || TRANSLATE(LOWER(%[1]s), %[2]s, 'aeiouun') END`, servicioTextoSQL, acentosSQL)
 
-// atencionesPersonalBaseSQL aplana cada atencion activa con sus claves. Lo usan los tres reportes.
+// minutosTiempoSQL convierte el tiempo de un servicio del catalogo (texto libre) a minutos:
+// "50 min" → 50, "50" → 50, "1 hora" → 60, "1 hora y 15 min" → 75, "01:30" → 90. NULL si no se entiende o es 0.
+func minutosTiempoSQL(col string) string {
+	t := fmt.Sprintf("LOWER(BTRIM(COALESCE(%s, '')))", col)
+	return fmt.Sprintf(`NULLIF(CASE
+		WHEN %[1]s ~ '^\d{1,2}:\d{2}' THEN SPLIT_PART(%[1]s, ':', 1)::int * 60 + SUBSTRING(%[1]s FROM '^\d{1,2}:(\d{2})')::int
+		WHEN %[1]s ~ '^\d+$' THEN %[1]s::int
+		WHEN %[1]s ~ '\d+\s*(h|m)' THEN COALESCE(SUBSTRING(%[1]s FROM '(\d+)\s*h')::int, 0) * 60
+		                              + COALESCE(SUBSTRING(%[1]s FROM '(\d+)\s*m')::int, 0)
+	END, 0)`, t)
+}
+
+// duracionServicioSQL busca en el catalogo el servicio de la atencion (misma clave: sin mayusculas, tildes ni
+// espacios de mas) y devuelve su tiempo en minutos. Si hay varios con ese nombre se prefiere, en orden: el que
+// tiene un tiempo valido, el que se ofrece en el local de la atencion, el activo y el de menor id.
+var duracionServicioSQL = fmt.Sprintf(`
+		LEFT JOIN LATERAL (
+			SELECT %[1]s AS minutos
+			FROM servicios sv
+			WHERE 's:' || TRANSLATE(LOWER(REGEXP_REPLACE(BTRIM(sv.nombre), '\s+', ' ', 'g')), %[2]s, 'aeiouun') = %[3]s
+			ORDER BY (%[1]s IS NOT NULL) DESC,
+			         EXISTS (SELECT 1 FROM servicio_local sl WHERE sl.servicio_id = sv.id AND sl.local_id = a.local_id) DESC,
+			         sv.activo DESC, sv.id
+			LIMIT 1
+		) sd ON TRUE`, minutosTiempoSQL("sv.tiempo"), acentosSQL, servicioClaveSQL)
+
+// atencionesPersonalBaseSQL aplana cada atencion activa con sus claves. Lo usan los cuatro reportes.
+// minutos es lo que duro de verdad (hora_inicio a hora_fin); minutos_servicio es el tiempo que el catalogo
+// le asigna a su servicio.
 var atencionesPersonalBaseSQL = fmt.Sprintf(`
 		SELECT a.id AS atencion_id, a.reserva_id, a.fecha_atencion, a.hora_inicio, a.hora_fin, a.local_id,
 		       COALESCE(l.nombre, NULLIF(BTRIM(a.lugar), ''), 'Sin local') AS local_nombre,
@@ -38,6 +66,7 @@ var atencionesPersonalBaseSQL = fmt.Sprintf(`
 		       %s AS servicio_clave,
 		       CASE WHEN a.hora_inicio IS NOT NULL AND a.hora_fin IS NOT NULL
 		            THEN (EXTRACT(EPOCH FROM (a.hora_fin - a.hora_inicio)) / 60)::float8 END AS minutos,
+		       sd.minutos::float8 AS minutos_servicio,
 		       COALESCE('c' || r.cliente_id::text, 't' || NULLIF(BTRIM(r.numero_telefono), ''), 'r' || r.id::text) AS cliente,
 		       r.cliente_id,
 		       COALESCE(NULLIF(BTRIM(r.cliente), ''), NULLIF(BTRIM(r.numero_telefono), ''), 'Sin nombre') AS cliente_nombre,
@@ -45,8 +74,8 @@ var atencionesPersonalBaseSQL = fmt.Sprintf(`
 		FROM atenciones a
 		JOIN reservas r ON r.id = a.reserva_id
 		LEFT JOIN empleados e ON e.id = a.empleado_id
-		LEFT JOIN locales l ON l.id = a.local_id
-		WHERE a.activo = TRUE`, personaClaveSQL, servicioTextoSQL, servicioClaveSQL)
+		LEFT JOIN locales l ON l.id = a.local_id%s
+		WHERE a.activo = TRUE`, personaClaveSQL, servicioTextoSQL, servicioClaveSQL, duracionServicioSQL)
 
 // AtencionReporteFila es una atencion activa aplanada para el reporte de personal de RRHH.
 type AtencionReporteFila struct {
@@ -61,6 +90,8 @@ type AtencionReporteFila struct {
 	PersonaClave string `db:"persona_clave"`
 	// Minutos entre hora_inicio y hora_fin; nil si falta alguna.
 	Minutos *float64 `db:"minutos"`
+	// Tiempo que el catalogo asigna a su servicio; nil si el servicio no esta en el catalogo o no tiene tiempo.
+	MinutosServicio *float64 `db:"minutos_servicio"`
 	// Identidad del cliente: su id, o su telefono, o la reserva si no hay otro dato.
 	Cliente  string `db:"cliente"`
 	Servicio string `db:"servicio"`
@@ -74,7 +105,7 @@ func (r *RRHHRepo) AtencionesParaReporte(desde, hasta time.Time) ([]AtencionRepo
 	out := []AtencionReporteFila{}
 	err := r.db.Select(&out, `
 		SELECT fecha_atencion, local_id, local_nombre, empleado_id, nombre, cargo, persona_clave,
-		       minutos, cliente, servicio, servicio_clave, registrado_por
+		       minutos, minutos_servicio, cliente, servicio, servicio_clave, registrado_por
 		FROM (`+atencionesPersonalBaseSQL+` AND a.fecha_atencion BETWEEN $1 AND $2) b
 		ORDER BY fecha_atencion, atencion_id`, desde, hasta)
 	if err != nil {
@@ -172,6 +203,9 @@ type ServicioPersonalFila struct {
 	ClientesDistintos   int       `db:"clientes_distintos"`
 	MinutosAtendidos    float64   `db:"minutos_atendidos"`
 	DuracionPromedioMin *float64  `db:"duracion_promedio_min"`
+	MinutosServicio     float64   `db:"minutos_servicio"`
+	DuracionServicioMin *float64  `db:"duracion_servicio_min"`
+	SinDuracionServicio int       `db:"sin_duracion_servicio"`
 	UltimaAtencion      time.Time `db:"ultima_atencion"`
 }
 
@@ -185,6 +219,7 @@ var ServiciosPersonalOrdenables = pagination.Columns{
 	"variacion_pct":      "f.variacion_pct",
 	"clientes_distintos": "f.clientes_distintos",
 	"minutos_atendidos":  "f.minutos_atendidos",
+	"minutos_servicio":   "f.minutos_servicio",
 	"ultima_atencion":    "f.ultima_atencion",
 }
 
@@ -228,6 +263,9 @@ func serviciosPersonalSQL(f FiltroServiciosPersonal) (string, []any) {
 			       COUNT(DISTINCT cliente)::int AS clientes_distintos,
 			       COALESCE(SUM(minutos), 0)::float8 AS minutos_atendidos,
 			       AVG(minutos)::float8 AS duracion_promedio_min,
+			       COALESCE(SUM(minutos_servicio), 0)::float8 AS minutos_servicio,
+			       (MODE() WITHIN GROUP (ORDER BY minutos_servicio))::float8 AS duracion_servicio_min,
+			       COUNT(*) FILTER (WHERE minutos_servicio IS NULL)::int AS sin_duracion_servicio,
 			       MAX(fecha_atencion) AS ultima_atencion
 			FROM base WHERE fecha_atencion >= $%[3]d
 			GROUP BY persona_clave, servicio_clave
@@ -298,19 +336,21 @@ type FiltroAtencionesPersona struct {
 
 // AtencionPersonaFila es una atencion de la persona, con su reserva y cliente.
 type AtencionPersonaFila struct {
-	AtencionID    int       `db:"atencion_id"`
-	ReservaID     int       `db:"reserva_id"`
-	Fecha         time.Time `db:"fecha_atencion"`
-	HoraInicio    *string   `db:"hora_inicio"`
-	HoraFin       *string   `db:"hora_fin"`
-	Minutos       *float64  `db:"minutos"`
-	ClienteID     *int      `db:"cliente_id"`
-	ClienteNombre string    `db:"cliente_nombre"`
-	Servicio      string    `db:"servicio"`
-	ServicioClave string    `db:"servicio_clave"`
-	LocalID       *int      `db:"local_id"`
-	LocalNombre   string    `db:"local_nombre"`
-	RegistradoPor string    `db:"registrado_por"`
+	AtencionID int       `db:"atencion_id"`
+	ReservaID  int       `db:"reserva_id"`
+	Fecha      time.Time `db:"fecha_atencion"`
+	HoraInicio *string   `db:"hora_inicio"`
+	HoraFin    *string   `db:"hora_fin"`
+	Minutos    *float64  `db:"minutos"`
+	// Tiempo que el catalogo asigna a su servicio.
+	MinutosServicio *float64 `db:"minutos_servicio"`
+	ClienteID       *int     `db:"cliente_id"`
+	ClienteNombre   string   `db:"cliente_nombre"`
+	Servicio        string   `db:"servicio"`
+	ServicioClave   string   `db:"servicio_clave"`
+	LocalID         *int     `db:"local_id"`
+	LocalNombre     string   `db:"local_nombre"`
+	RegistradoPor   string   `db:"registrado_por"`
 }
 
 // AtencionesPersonaOrdenables son las columnas por las que se puede ordenar (ordenar_por).
@@ -353,7 +393,7 @@ func (r *RRHHRepo) AtencionesDePersona(f FiltroAtencionesPersona, contar bool) (
 	orden := pagination.Sort{Key: f.OrdenarPor, Desc: f.OrdenDesc}.OrderBy(AtencionesPersonaOrdenables,
 		"b.fecha_atencion DESC, b.hora_inicio DESC NULLS LAST, b.atencion_id DESC", "b.atencion_id")
 	sel := conColumnas(consulta, `b.atencion_id, b.reserva_id, b.fecha_atencion,
-		TO_CHAR(b.hora_inicio, 'HH24:MI') AS hora_inicio, TO_CHAR(b.hora_fin, 'HH24:MI') AS hora_fin, b.minutos,
+		TO_CHAR(b.hora_inicio, 'HH24:MI') AS hora_inicio, TO_CHAR(b.hora_fin, 'HH24:MI') AS hora_fin, b.minutos, b.minutos_servicio,
 		b.cliente_id, b.cliente_nombre, b.servicio, b.servicio_clave, b.local_id, b.local_nombre, b.registrado_por`) + " ORDER BY " + orden
 	if f.Limit > 0 {
 		sel += fmt.Sprintf(" LIMIT %d", f.Limit)
@@ -369,6 +409,173 @@ func (r *RRHHRepo) AtencionesDePersona(f FiltroAtencionesPersona, contar bool) (
 	if contar {
 		if err := r.db.Get(&total, conColumnas(consulta, "COUNT(*)"), args...); err != nil {
 			return nil, 0, fmt.Errorf("error al contar atenciones de la persona: %w", err)
+		}
+	}
+	return out, total, nil
+}
+
+// ─── Ranking por servicio ────────────────────────────────────────────────────
+
+// FiltroRankingServicios filtra la tabla de servicios del periodo (una fila por servicio).
+type FiltroRankingServicios struct {
+	Desde, Hasta, AntDesde, AntHasta time.Time
+	// LocalID nil = todos los locales.
+	LocalID *int
+	// PersonaClave "" = todo el personal.
+	PersonaClave string
+	// ServicioClave "" = todos los servicios.
+	ServicioClave string
+	// Busqueda parcial por servicio, sin tildes ni mayusculas.
+	Busqueda   string
+	OrdenarPor string
+	OrdenDesc  bool
+	Limit      int
+	Offset     int
+}
+
+// RankingServicioFila es un servicio del periodo con quien lo atendio mas y menos.
+type RankingServicioFila struct {
+	ServicioClave       string    `db:"servicio_clave"`
+	Servicio            string    `db:"servicio"`
+	DuracionServicioMin *float64  `db:"duracion_servicio_min"`
+	Atenciones          int       `db:"atenciones"`
+	ParticipacionPct    float64   `db:"participacion_pct"`
+	AtencionesAnterior  int       `db:"atenciones_anterior"`
+	VariacionPct        *float64  `db:"variacion_pct"`
+	MinutosServicio     float64   `db:"minutos_servicio"`
+	SinDuracionServicio int       `db:"sin_duracion_servicio"`
+	Personas            int       `db:"personas"`
+	ClientesDistintos   int       `db:"clientes_distintos"`
+	TopPersonaClave     string    `db:"top_persona_clave"`
+	TopEmpleadoID       *int      `db:"top_empleado_id"`
+	TopNombre           string    `db:"top_nombre"`
+	TopCargo            *string   `db:"top_cargo"`
+	TopCantidad         int       `db:"top_cantidad"`
+	TopParticipacionPct float64   `db:"top_participacion_pct"`
+	MenosPersonaClave   *string   `db:"menos_persona_clave"`
+	MenosEmpleadoID     *int      `db:"menos_empleado_id"`
+	MenosNombre         *string   `db:"menos_nombre"`
+	MenosCargo          *string   `db:"menos_cargo"`
+	MenosCantidad       *int      `db:"menos_cantidad"`
+	UltimaAtencion      time.Time `db:"ultima_atencion"`
+}
+
+// RankingServiciosOrdenables son las columnas por las que se puede ordenar (ordenar_por).
+var RankingServiciosOrdenables = pagination.Columns{
+	"servicio":              textoOrden("f.servicio"),
+	"duracion_servicio_min": "f.duracion_servicio_min",
+	"atenciones":            "f.atenciones",
+	"participacion_pct":     "f.participacion_pct",
+	"atenciones_anterior":   "f.atenciones_anterior",
+	"variacion_pct":         "f.variacion_pct",
+	"minutos_servicio":      "f.minutos_servicio",
+	"personas":              "f.personas",
+	"clientes_distintos":    "f.clientes_distintos",
+	"top_nombre":            textoOrden("f.top_nombre"),
+	"ultima_atencion":       "f.ultima_atencion",
+}
+
+// rankingServiciosSQL arma el CTE "filas" (una por servicio). Quien mas y quien menos lo atendio salen del conteo
+// por persona dentro del servicio; en empate gana el primero por nombre. El % es sobre todas las atenciones del
+// periodo (con los filtros de local y persona), antes de buscar o filtrar por servicio.
+func rankingServiciosSQL(f FiltroRankingServicios) (string, []any) {
+	base := &sqlArgs{}
+	base.add("a.fecha_atencion >= $%d", f.AntDesde)
+	base.add("a.fecha_atencion <= $%d", f.Hasta)
+	if f.LocalID != nil {
+		base.add("a.local_id = $%d", *f.LocalID)
+	}
+	if f.PersonaClave != "" {
+		filtroPersonaSQL(f.PersonaClave, base.add)
+	}
+	base.args = append(base.args, f.Desde)
+	desde := len(base.args)
+
+	post := &sqlArgs{args: base.args}
+	if f.ServicioClave != "" {
+		post.add("f.servicio_clave = $%d", f.ServicioClave)
+	}
+	if q := textoAtencionNormalizado(f.Busqueda); q != "" {
+		post.add(textoBusquedaAtencion("f.servicio")+" LIKE $%d", "%"+q+"%")
+	}
+
+	cte := fmt.Sprintf(`
+		WITH base AS (%[1]s%[2]s),
+		actual AS (SELECT * FROM base WHERE fecha_atencion >= $%[3]d),
+		por_persona AS (
+			SELECT servicio_clave, persona_clave,
+			       MAX(empleado_id) AS empleado_id,
+			       MODE() WITHIN GROUP (ORDER BY nombre) AS nombre,
+			       MAX(cargo) AS cargo,
+			       COUNT(*)::int AS cantidad
+			FROM actual GROUP BY servicio_clave, persona_clave
+		),
+		puestos AS (
+			SELECT pp.*,
+			       ROW_NUMBER() OVER (PARTITION BY servicio_clave ORDER BY cantidad DESC, %[4]s, persona_clave) AS puesto_mas,
+			       ROW_NUMBER() OVER (PARTITION BY servicio_clave ORDER BY cantidad ASC, %[4]s, persona_clave) AS puesto_menos
+			FROM por_persona pp
+		),
+		servicios_periodo AS (
+			SELECT servicio_clave,
+			       MODE() WITHIN GROUP (ORDER BY servicio) AS servicio,
+			       (MODE() WITHIN GROUP (ORDER BY minutos_servicio))::float8 AS duracion_servicio_min,
+			       COUNT(*)::int AS atenciones,
+			       COALESCE(SUM(minutos_servicio), 0)::float8 AS minutos_servicio,
+			       COUNT(*) FILTER (WHERE minutos_servicio IS NULL)::int AS sin_duracion_servicio,
+			       COUNT(DISTINCT persona_clave)::int AS personas,
+			       COUNT(DISTINCT cliente)::int AS clientes_distintos,
+			       MAX(fecha_atencion) AS ultima_atencion
+			FROM actual GROUP BY servicio_clave
+		),
+		anterior AS (
+			SELECT servicio_clave, COUNT(*)::int AS cantidad
+			FROM base WHERE fecha_atencion < $%[3]d
+			GROUP BY servicio_clave
+		),
+		filas AS (
+			SELECT s.*,
+			       ROUND(s.atenciones * 100.0 / SUM(s.atenciones) OVER (), 1)::float8 AS participacion_pct,
+			       COALESCE(an.cantidad, 0) AS atenciones_anterior,
+			       CASE WHEN an.cantidad > 0
+			            THEN ROUND((s.atenciones - an.cantidad) * 100.0 / an.cantidad, 1)::float8 END AS variacion_pct,
+			       mas.persona_clave AS top_persona_clave, mas.empleado_id AS top_empleado_id, mas.nombre AS top_nombre,
+			       mas.cargo AS top_cargo, mas.cantidad AS top_cantidad,
+			       ROUND(mas.cantidad * 100.0 / s.atenciones, 1)::float8 AS top_participacion_pct,
+			       CASE WHEN s.personas > 1 THEN menos.persona_clave END AS menos_persona_clave,
+			       CASE WHEN s.personas > 1 THEN menos.empleado_id END AS menos_empleado_id,
+			       CASE WHEN s.personas > 1 THEN menos.nombre END AS menos_nombre,
+			       CASE WHEN s.personas > 1 THEN menos.cargo END AS menos_cargo,
+			       CASE WHEN s.personas > 1 THEN menos.cantidad END AS menos_cantidad
+			FROM servicios_periodo s
+			LEFT JOIN anterior an ON an.servicio_clave = s.servicio_clave
+			JOIN puestos mas ON mas.servicio_clave = s.servicio_clave AND mas.puesto_mas = 1
+			JOIN puestos menos ON menos.servicio_clave = s.servicio_clave AND menos.puesto_menos = 1
+		)`, atencionesPersonalBaseSQL, base.where(), desde, textoOrden("pp.nombre"))
+	return cte + " SELECT " + columnasSQL + " FROM filas f WHERE TRUE" + post.where(), post.args
+}
+
+// RankingServicios devuelve una pagina de la tabla de servicios del periodo y el total de filas.
+// Por defecto, del servicio mas atendido al menos atendido.
+func (r *RRHHRepo) RankingServicios(f FiltroRankingServicios, contar bool) ([]RankingServicioFila, int, error) {
+	consulta, args := rankingServiciosSQL(f)
+	orden := pagination.Sort{Key: f.OrdenarPor, Desc: f.OrdenDesc}.OrderBy(RankingServiciosOrdenables,
+		"f.atenciones DESC, "+textoOrden("f.servicio")+" ASC, f.servicio_clave ASC", "f.servicio_clave")
+	sel := conColumnas(consulta, "f.*") + " ORDER BY " + orden
+	if f.Limit > 0 {
+		sel += fmt.Sprintf(" LIMIT %d", f.Limit)
+	}
+	if f.Offset > 0 {
+		sel += fmt.Sprintf(" OFFSET %d", f.Offset)
+	}
+	out := []RankingServicioFila{}
+	if err := r.db.Select(&out, sel, args...); err != nil {
+		return nil, 0, fmt.Errorf("error al leer el ranking de servicios: %w", err)
+	}
+	total := 0
+	if contar {
+		if err := r.db.Get(&total, conColumnas(consulta, "COUNT(*)"), args...); err != nil {
+			return nil, 0, fmt.Errorf("error al contar el ranking de servicios: %w", err)
 		}
 	}
 	return out, total, nil

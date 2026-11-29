@@ -85,15 +85,18 @@ func claveLocal(f pgsqlrepo.AtencionReporteFila) string {
 }
 
 type acumPersonal struct {
-	fila        pgsqlrepo.AtencionReporteFila
-	atenciones  int
-	minutos     float64
-	conHorario  int
-	dias        map[string]bool
-	clientes    map[string]bool
-	servicios   map[string]*acumServicio
-	locales     map[string]bool
-	ultimaFecha string
+	fila       pgsqlrepo.AtencionReporteFila
+	atenciones int
+	minutos    float64
+	conHorario int
+	// Minutos segun el tiempo del servicio en el catalogo y atenciones cuyo servicio no tiene tiempo.
+	minutosServicio float64
+	sinDuracion     int
+	dias            map[string]bool
+	clientes        map[string]bool
+	servicios       map[string]*acumServicio
+	locales         map[string]bool
+	ultimaFecha     string
 }
 
 // acumServicio cuenta un servicio agrupado por su clave y como se escribio cada vez.
@@ -145,8 +148,8 @@ func bloqueAtenciones(localID *int, localNombre string, actual, anterior []pgsql
 	porDia := map[string]int{}
 	clientes := map[string]bool{}
 	registradores := map[string]int{}
-	var minutos float64
-	conHorario := 0
+	var minutos, minutosServicio float64
+	conHorario, sinDuracion := 0, 0
 
 	for _, f := range actual {
 		k := clavePersonal(f)
@@ -173,6 +176,13 @@ func bloqueAtenciones(localID *int, localNombre string, actual, anterior []pgsql
 			minutos += *f.Minutos
 			conHorario++
 		}
+		if f.MinutosServicio != nil && *f.MinutosServicio > 0 {
+			p.minutosServicio += *f.MinutosServicio
+			minutosServicio += *f.MinutosServicio
+		} else {
+			p.sinDuracion++
+			sinDuracion++
+		}
 		porDia[dia]++
 		clientes[f.Cliente] = true
 		registradores[f.RegistradoPor]++
@@ -183,25 +193,36 @@ func bloqueAtenciones(localID *int, localNombre string, actual, anterior []pgsql
 		p := personas[k]
 		fila := models.PersonalAtenciones{
 			PersonaClave: k, EmpleadoID: p.fila.EmpleadoID, Nombre: p.fila.Nombre, Cargo: p.fila.Cargo,
-			Locales:            strings.Join(clavesOrdenadas(p.locales), ", "),
-			Atenciones:         p.atenciones,
-			ParticipacionPct:   redondear1(float64(p.atenciones) / float64(total) * 100),
-			AtencionesAnterior: antPorPersona[k],
-			VariacionPct:       variacionPct(p.atenciones, antPorPersona[k]),
-			DiasTrabajados:     len(p.dias),
-			PromedioPorDia:     redondear1(float64(p.atenciones) / float64(len(p.dias))),
-			ClientesDistintos:  len(p.clientes),
-			MinutosAtendidos:   int(math.Round(p.minutos)),
-			UltimaAtencion:     p.ultimaFecha,
+			Locales:             strings.Join(clavesOrdenadas(p.locales), ", "),
+			Atenciones:          p.atenciones,
+			ParticipacionPct:    redondear1(float64(p.atenciones) / float64(total) * 100),
+			AtencionesAnterior:  antPorPersona[k],
+			VariacionPct:        variacionPct(p.atenciones, antPorPersona[k]),
+			DiasTrabajados:      len(p.dias),
+			PromedioPorDia:      redondear1(float64(p.atenciones) / float64(len(p.dias))),
+			ClientesDistintos:   len(p.clientes),
+			MinutosAtendidos:    int(math.Round(p.minutos)),
+			MinutosServicio:     int(math.Round(p.minutosServicio)),
+			SinDuracionServicio: p.sinDuracion,
+			ServiciosDistintos:  len(p.servicios),
+			UltimaAtencion:      p.ultimaFecha,
 		}
 		if p.conHorario > 0 {
 			fila.DuracionPromedioMin = redondear1(p.minutos / float64(p.conHorario))
 		}
+		menos, menosN := "", 0
 		for _, sv := range p.servicios {
 			servicio := sv.nombre()
 			if sv.n > fila.ServicioTopCantidad || (sv.n == fila.ServicioTopCantidad && servicio < fila.ServicioTop) {
 				fila.ServicioTop, fila.ServicioTopCantidad = servicio, sv.n
 			}
+			if menosN == 0 || sv.n < menosN || (sv.n == menosN && servicio < menos) {
+				menos, menosN = servicio, sv.n
+			}
+		}
+		// Con un solo servicio, el mas y el menos realizado serian el mismo: no se repite.
+		if len(p.servicios) > 1 {
+			fila.ServicioMenos, fila.ServicioMenosCantidad = menos, menosN
 		}
 		b.Ranking = append(b.Ranking, fila)
 	}
@@ -234,6 +255,7 @@ func bloqueAtenciones(localID *int, localNombre string, actual, anterior []pgsql
 		Atenciones: total, AtencionesAnterior: len(anterior), VariacionPct: variacionPct(total, len(anterior)),
 		Personal: len(personas), DiasConAtencion: len(porDia), ClientesDistintos: len(clientes),
 		MinutosAtendidos: int(math.Round(minutos)), SinHorario: total - conHorario,
+		MinutosServicio: int(math.Round(minutosServicio)), SinDuracionServicio: sinDuracion,
 	}
 	if len(porDia) > 0 {
 		b.Resumen.PromedioDiario = redondear1(float64(total) / float64(len(porDia)))
@@ -427,7 +449,9 @@ func (s *RRHHService) ServiciosPorPersonal(f FiltroReportePersonal) (*models.Ser
 			ServicioClave: r.ServicioClave, Servicio: r.Servicio, Cantidad: r.Cantidad, TotalPersona: r.TotalPersona,
 			ParticipacionPct: r.ParticipacionPct, CantidadAnterior: r.CantidadAnterior, VariacionPct: r.VariacionPct,
 			ClientesDistintos: r.ClientesDistintos, MinutosAtendidos: int(math.Round(r.MinutosAtendidos)),
-			UltimaAtencion: r.UltimaAtencion.Format(fechaISO),
+			UltimaAtencion:  r.UltimaAtencion.Format(fechaISO),
+			MinutosServicio: int(math.Round(r.MinutosServicio)), DuracionServicioMin: minutosEnteros(r.DuracionServicioMin),
+			SinDuracionServicio: r.SinDuracionServicio,
 		}
 		if r.DuracionPromedioMin != nil {
 			fila.DuracionPromedioMin = redondear1(*r.DuracionPromedioMin)
@@ -461,9 +485,52 @@ func (s *RRHHService) AtencionesDePersona(f FiltroReportePersonal) (*models.Aten
 	for _, r := range filas {
 		out.Atenciones = append(out.Atenciones, models.AtencionPersona{
 			AtencionID: r.AtencionID, ReservaID: r.ReservaID, Fecha: r.Fecha.Format(fechaISO),
-			HoraInicio: r.HoraInicio, HoraFin: r.HoraFin, Minutos: minutosEnteros(r.Minutos),
+			HoraInicio: r.HoraInicio, HoraFin: r.HoraFin, Minutos: minutosEnteros(r.Minutos), MinutosServicio: minutosEnteros(r.MinutosServicio),
 			ClienteID: r.ClienteID, ClienteNombre: r.ClienteNombre, Servicio: r.Servicio, ServicioClave: r.ServicioClave,
 			LocalID: r.LocalID, LocalNombre: r.LocalNombre, RegistradoPor: r.RegistradoPor,
+		})
+	}
+	return out, total, nil
+}
+
+// RankingServiciosOrdenables son las columnas por las que se puede ordenar la tabla por servicio.
+var RankingServiciosOrdenables = pgsqlrepo.RankingServiciosOrdenables
+
+// RankingServicios devuelve una pagina de la tabla por servicio del periodo (una fila por servicio, con quien lo
+// atendio mas y menos) y el total de filas (solo si se pide). Nada se agrupa en "otros".
+func (s *RRHHService) RankingServicios(f FiltroReportePersonal) (*models.RankingServiciosRRHH, int, error) {
+	if err := f.validar(false); err != nil {
+		return nil, 0, err
+	}
+	periodo, desde, hasta, antDesde, antHasta, err := s.periodoReporte(f.Periodo, f.Fecha)
+	if err != nil {
+		return nil, 0, err
+	}
+	filas, total, err := s.repo.RankingServicios(pgsqlrepo.FiltroRankingServicios{
+		Desde: desde, Hasta: hasta, AntDesde: antDesde, AntHasta: antHasta,
+		LocalID: f.LocalID, PersonaClave: f.Persona, ServicioClave: f.Servicio, Busqueda: f.Busqueda,
+		OrdenarPor: f.OrdenarPor, OrdenDesc: f.OrdenDesc, Limit: f.Limit, Offset: f.Offset,
+	}, f.Contar)
+	if err != nil {
+		return nil, 0, err
+	}
+	out := &models.RankingServiciosRRHH{
+		Periodo: periodo, Desde: desde.Format(fechaISO), Hasta: hasta.Format(fechaISO),
+		DesdeAnterior: antDesde.Format(fechaISO), HastaAnterior: antHasta.Format(fechaISO),
+		Filas: make([]models.ServicioRanking, 0, len(filas)),
+	}
+	for _, r := range filas {
+		out.Filas = append(out.Filas, models.ServicioRanking{
+			ServicioClave: r.ServicioClave, Servicio: r.Servicio, DuracionServicioMin: minutosEnteros(r.DuracionServicioMin),
+			Atenciones: r.Atenciones, ParticipacionPct: r.ParticipacionPct,
+			AtencionesAnterior: r.AtencionesAnterior, VariacionPct: r.VariacionPct,
+			MinutosServicio: int(math.Round(r.MinutosServicio)), SinDuracionServicio: r.SinDuracionServicio,
+			Personas: r.Personas, ClientesDistintos: r.ClientesDistintos,
+			TopPersonaClave: r.TopPersonaClave, TopEmpleadoID: r.TopEmpleadoID, TopNombre: r.TopNombre, TopCargo: r.TopCargo,
+			TopCantidad: r.TopCantidad, TopParticipacionPct: r.TopParticipacionPct,
+			MenosPersonaClave: r.MenosPersonaClave, MenosEmpleadoID: r.MenosEmpleadoID, MenosNombre: r.MenosNombre,
+			MenosCargo: r.MenosCargo, MenosCantidad: r.MenosCantidad,
+			UltimaAtencion: r.UltimaAtencion.Format(fechaISO),
 		})
 	}
 	return out, total, nil

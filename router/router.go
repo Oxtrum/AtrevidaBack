@@ -277,6 +277,7 @@ func Setup(h *handlers.Container) *gin.Engine {
 		// Productividad del personal (sin sueldos ni dinero): tambien lo ve coordinacion.
 		bd.GET("/rrhh/reportes/atenciones", h.AuthRequired, h.CoordinacionRequired, h.GetReporteAtencionesRRHH)
 		bd.GET("/rrhh/reportes/servicios-personal", h.AuthRequired, h.CoordinacionRequired, h.GetServiciosPersonalRRHH)
+		bd.GET("/rrhh/reportes/servicios", h.AuthRequired, h.CoordinacionRequired, h.GetRankingServiciosRRHH)
 		bd.GET("/rrhh/reportes/atenciones-persona", h.AuthRequired, h.CoordinacionRequired, h.GetAtencionesPersonaRRHH)
 		bd.GET("/reportes/financiero", h.AuthRequired, h.AdminSysRequired, h.GetReporteFinanciero)
 		bd.GET("/reportes/clientes", h.AuthRequired, h.AdminSysRequired, h.GetReporteClientes)

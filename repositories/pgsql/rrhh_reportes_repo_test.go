@@ -53,3 +53,22 @@ func TestValidarClaves(t *testing.T) {
 		}
 	}
 }
+
+func TestRankingServiciosSQLNumeraLosParametros(t *testing.T) {
+	d := func(s string) time.Time { t, _ := time.Parse("2006-01-02", s); return t }
+	local := 1
+	consulta, args := rankingServiciosSQL(FiltroRankingServicios{
+		Desde: d("2026-11-01"), Hasta: d("2026-11-30"), AntDesde: d("2026-10-01"), AntHasta: d("2026-10-31"),
+		LocalID: &local, PersonaClave: "e4", ServicioClave: "s:tirzepatida", Busqueda: "Tírze",
+	})
+	// antDesde, hasta, local, empleado, desde, servicio, busqueda
+	if len(args) != 7 || args[4] != d("2026-11-01") || args[6] != "%tirze%" {
+		t.Fatalf("args inesperados: %v", args)
+	}
+	for _, frag := range []string{"a.local_id = $3", "a.empleado_id = $4", "fecha_atencion >= $5", "fecha_atencion < $5",
+		"f.servicio_clave = $6", "LIKE $7", "servicio_local", "minutos_servicio", columnasSQL} {
+		if !strings.Contains(consulta, frag) {
+			t.Fatalf("falta %q en la consulta", frag)
+		}
+	}
+}

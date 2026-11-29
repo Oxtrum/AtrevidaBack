@@ -33,15 +33,18 @@ const (
 
 	// Pagos que cubren cada cargo, agrupados por pago (un pago puede aplicarse en varias filas).
 	sqlPagosDeCargos = `
-		SELECT a.cargo_id, p.codigo_pago, p.tipo_pago, SUM(a.monto) AS monto
+		SELECT a.cargo_id, p.codigo_pago, COALESCE(p.tipo_pago, 'ajuste') AS tipo_pago, SUM(a.monto) AS monto
 		FROM pago_aplicaciones a
 		JOIN pagos p ON p.id = a.pago_id
 		WHERE a.cargo_id = ANY($1) AND a.anulado = FALSE
 		GROUP BY a.cargo_id, p.id, p.codigo_pago, p.tipo_pago
 		ORDER BY a.cargo_id, MIN(a.id)`
 
+	// Un ajuste de saldo no tiene metodo de pago (no entro dinero): se muestra como 'ajuste' junto con su motivo.
 	sqlListarAbonos = `
-		SELECT p.codigo_pago, p.total_final AS monto, p.tipo_pago, p.fecha_creacion AS fecha_hecho, p.registrado_en,
+		SELECT p.codigo_pago, p.total_final AS monto, COALESCE(p.tipo_pago, 'ajuste') AS tipo_pago,
+		       p.es_ajuste, COALESCE(p.motivo_ajuste, '') AS motivo_ajuste,
+		       p.fecha_creacion AS fecha_hecho, p.registrado_en,
 		       COALESCE((SELECT SUM(a.monto) FROM pago_aplicaciones a WHERE a.pago_id = p.id AND a.anulado = FALSE), 0) AS aplicado
 		FROM pagos p
 		WHERE p.cliente_id = $1 AND p.es_abono = TRUE AND p.activo = TRUE AND p.estado = 'PAGADO'

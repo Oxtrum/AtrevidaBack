@@ -14320,6 +14320,169 @@ const docTemplate = `{
                 }
             }
         },
+        "/bd/rrhh/reportes/servicios": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Tabla paginada con una fila por servicio atendido en el periodo (semanal de lunes a domingo, quincenal del 1 al 15 y del 16 a fin de mes, o mensual) que contiene a la fecha: cuantas veces se atendio, su % sobre todas las atenciones, las horas de trabajo que suma segun el tiempo del servicio en el catalogo, cuantas personas lo atendieron, quien lo atendio mas y quien menos (null si lo atendio una sola persona; en empate, el primero por nombre) y la comparacion contra el periodo anterior. El tiempo del servicio se toma del catalogo de servicios por el nombre del servicio de la reserva (sin mayusculas, tildes ni espacios de mas); si hay varios con ese nombre se prefiere el que tiene tiempo, el del local de la atencion y el activo. Las atenciones cuyo servicio no esta en el catalogo o no tiene tiempo no suman minutos y se cuentan en sin_duracion_servicio. Solo cuenta atenciones activas. Nada se agrupa en \"otros\". Siempre pagina: sin limit usa 50 y el maximo es 100. Por defecto, del servicio mas atendido al menos atendido. El cursor solo vale con los mismos filtros y orden que lo generaron. Requiere token Bearer con rol admin_sys o coordinacion.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "RRHH"
+                ],
+                "summary": "Servicios del periodo y quien los atiende mas y menos",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003ctoken\u003e",
+                        "description": "Token Bearer",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "default": "mensual",
+                        "description": "semanal, quincenal o mensual",
+                        "name": "periodo",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cualquier dia del periodo, YYYY-MM-DD (por defecto hoy)",
+                        "name": "fecha",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "example": 1,
+                        "description": "ID del local; sin el, todos los locales",
+                        "name": "local_id",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "example": "e4",
+                        "description": "persona_clave de una persona (e\u003cid\u003e o n\u003cnombre\u003e); sin ella, todo el personal",
+                        "name": "persona",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "example": "s:tirzepatida",
+                        "description": "servicio_clave de un servicio (s:\u003cservicio\u003e o x); sin el, todos los servicios",
+                        "name": "servicio",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "example": "tirze",
+                        "description": "Busqueda parcial por servicio, sin importar tildes ni mayusculas",
+                        "name": "busqueda",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "servicio",
+                            "duracion_servicio_min",
+                            "atenciones",
+                            "participacion_pct",
+                            "atenciones_anterior",
+                            "variacion_pct",
+                            "minutos_servicio",
+                            "personas",
+                            "clientes_distintos",
+                            "top_nombre",
+                            "ultima_atencion"
+                        ],
+                        "type": "string",
+                        "example": "minutos_servicio",
+                        "description": "Campo por el que ordenar; sin el, el mas atendido primero",
+                        "name": "ordenar_por",
+                        "in": "query"
+                    },
+                    {
+                        "enum": [
+                            "asc",
+                            "desc"
+                        ],
+                        "type": "string",
+                        "example": "desc",
+                        "description": "Sentido del orden; solo con ordenar_por, por defecto asc",
+                        "name": "sentido",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "example": 50,
+                        "description": "Tamano de pagina (1-100); por defecto 50",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cursor opaco devuelto en paginacion.next_cursor",
+                        "name": "cursor",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "example": true,
+                        "description": "Incluye el total de registros y de paginas",
+                        "name": "include_total",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/utils.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handlers.rankingServiciosResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Error de validacion: periodo, fecha, local_id, persona o servicio invalidos, ordenar_por fuera de la lista, sentido distinto de asc o desc, limit fuera de rango o cursor de otros filtros",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Token requerido, invalido o expirado",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Usuario no autorizado",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Error interno del servidor",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/bd/rrhh/reportes/servicios-personal": {
             "get": {
                 "security": [
@@ -19838,6 +20001,27 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.rankingServiciosResponse": {
+            "type": "object",
+            "properties": {
+                "paginacion": {
+                    "description": "Datos de paginacion; siempre viene",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/pagination.Metadata"
+                        }
+                    ]
+                },
+                "reporte": {
+                    "description": "Periodo y filas de esta pagina",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.RankingServiciosRRHH"
+                        }
+                    ]
+                }
+            }
+        },
         "handlers.reemplazarInsumosRequest": {
             "type": "object",
             "properties": {
@@ -20902,6 +21086,11 @@ const docTemplate = `{
                     "description": "Minutos entre inicio y fin; null si falta alguna hora",
                     "type": "integer",
                     "example": 60
+                },
+                "minutos_servicio": {
+                    "description": "Tiempo que el catalogo asigna a su servicio, en minutos; null si no esta en el catalogo o no tiene tiempo",
+                    "type": "integer",
+                    "example": 50
                 },
                 "registrado_por": {
                     "description": "Usuario que registro la atencion",
@@ -23272,6 +23461,11 @@ const docTemplate = `{
                     "type": "integer",
                     "example": 2280
                 },
+                "minutos_servicio": {
+                    "description": "Minutos de trabajo segun el tiempo que el catalogo asigna a cada servicio que atendio",
+                    "type": "integer",
+                    "example": 1900
+                },
                 "nombre": {
                     "description": "Nombre de quien atendio",
                     "type": "string",
@@ -23297,6 +23491,16 @@ const docTemplate = `{
                     "type": "number",
                     "example": 1.9
                 },
+                "servicio_menos": {
+                    "description": "Servicio que menos realizo; vacio si realizo un solo servicio",
+                    "type": "string",
+                    "example": "Maderoterapia"
+                },
+                "servicio_menos_cantidad": {
+                    "description": "Veces que realizo ese servicio; 0 si realizo un solo servicio",
+                    "type": "integer",
+                    "example": 1
+                },
                 "servicio_top": {
                     "description": "Servicio que mas realizo",
                     "type": "string",
@@ -23306,6 +23510,16 @@ const docTemplate = `{
                     "description": "Veces que realizo ese servicio",
                     "type": "integer",
                     "example": 14
+                },
+                "servicios_distintos": {
+                    "description": "Servicios distintos que realizo",
+                    "type": "integer",
+                    "example": 5
+                },
+                "sin_duracion_servicio": {
+                    "description": "Atenciones suyas cuyo servicio no esta en el catalogo o no tiene tiempo",
+                    "type": "integer",
+                    "example": 0
                 },
                 "ultima_atencion": {
                     "description": "Fecha de su ultima atencion del periodo (YYYY-MM-DD)",
@@ -23909,6 +24123,43 @@ const docTemplate = `{
                 }
             }
         },
+        "models.RankingServiciosRRHH": {
+            "type": "object",
+            "properties": {
+                "desde": {
+                    "description": "Primer dia del periodo (YYYY-MM-DD)",
+                    "type": "string",
+                    "example": "2026-11-01"
+                },
+                "desde_anterior": {
+                    "description": "Primer dia del periodo anterior con el que se compara",
+                    "type": "string",
+                    "example": "2026-10-01"
+                },
+                "filas": {
+                    "description": "Una fila por servicio de esta pagina",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.ServicioRanking"
+                    }
+                },
+                "hasta": {
+                    "description": "Ultimo dia del periodo (YYYY-MM-DD)",
+                    "type": "string",
+                    "example": "2026-11-30"
+                },
+                "hasta_anterior": {
+                    "description": "Ultimo dia del periodo anterior con el que se compara",
+                    "type": "string",
+                    "example": "2026-10-31"
+                },
+                "periodo": {
+                    "description": "Periodo pedido: semanal, quincenal o mensual",
+                    "type": "string",
+                    "example": "mensual"
+                }
+            }
+        },
         "models.RegistradorAtenciones": {
             "type": "object",
             "properties": {
@@ -24484,6 +24735,11 @@ const docTemplate = `{
                     "type": "integer",
                     "example": 7440
                 },
+                "minutos_servicio": {
+                    "description": "Minutos de trabajo segun el tiempo que el catalogo asigna a cada servicio atendido",
+                    "type": "integer",
+                    "example": 6200
+                },
                 "personal": {
                     "description": "Personas distintas que atendieron",
                     "type": "integer",
@@ -24498,6 +24754,11 @@ const docTemplate = `{
                     "description": "Atenciones por persona",
                     "type": "number",
                     "example": 20.7
+                },
+                "sin_duracion_servicio": {
+                    "description": "Atenciones cuyo servicio no esta en el catalogo o no tiene tiempo; no suman a minutos_servicio",
+                    "type": "integer",
+                    "example": 2
                 },
                 "sin_horario": {
                     "description": "Atenciones registradas sin hora de inicio o fin",
@@ -24849,6 +25110,11 @@ const docTemplate = `{
                     "type": "number",
                     "example": 60
                 },
+                "duracion_servicio_min": {
+                    "description": "Tiempo del servicio en el catalogo, en minutos; null si no esta en el catalogo o no tiene tiempo",
+                    "type": "integer",
+                    "example": 50
+                },
                 "empleado_id": {
                     "description": "Empleado de RRHH; null si se escribio un nombre que no esta en Empleados",
                     "type": "integer",
@@ -24863,6 +25129,11 @@ const docTemplate = `{
                     "description": "Minutos dedicados a este servicio (solo atenciones con horario)",
                     "type": "integer",
                     "example": 840
+                },
+                "minutos_servicio": {
+                    "description": "Minutos de trabajo segun el tiempo del servicio en el catalogo (veces x tiempo del servicio)",
+                    "type": "integer",
+                    "example": 700
                 },
                 "nombre": {
                     "description": "Nombre de quien atendio",
@@ -24889,6 +25160,11 @@ const docTemplate = `{
                     "type": "string",
                     "example": "s:masaje reductor"
                 },
+                "sin_duracion_servicio": {
+                    "description": "Veces que no se pudo sumar porque el servicio no tiene tiempo en el catalogo",
+                    "type": "integer",
+                    "example": 0
+                },
                 "total_persona": {
                     "description": "Atenciones de la persona en el periodo, de todos sus servicios",
                     "type": "integer",
@@ -24903,6 +25179,126 @@ const docTemplate = `{
                     "description": "Cambio contra el periodo anterior en %; null si antes no lo realizo",
                     "type": "number",
                     "example": 40
+                }
+            }
+        },
+        "models.ServicioRanking": {
+            "type": "object",
+            "properties": {
+                "atenciones": {
+                    "description": "Veces que se atendio en el periodo",
+                    "type": "integer",
+                    "example": 120
+                },
+                "atenciones_anterior": {
+                    "description": "Veces que se atendio en el periodo anterior",
+                    "type": "integer",
+                    "example": 98
+                },
+                "clientes_distintos": {
+                    "description": "Clientes distintos a los que se les realizo",
+                    "type": "integer",
+                    "example": 70
+                },
+                "duracion_servicio_min": {
+                    "description": "Tiempo del servicio en el catalogo, en minutos; null si no esta en el catalogo o no tiene tiempo",
+                    "type": "integer",
+                    "example": 30
+                },
+                "menos_cantidad": {
+                    "description": "Veces que lo atendio quien menos lo atendio; null si lo atendio una sola persona",
+                    "type": "integer",
+                    "example": 5
+                },
+                "menos_cargo": {
+                    "description": "Cargo de quien menos lo atendio",
+                    "type": "string",
+                    "example": "Enfermera"
+                },
+                "menos_empleado_id": {
+                    "description": "Empleado de RRHH de quien menos lo atendio",
+                    "type": "integer",
+                    "example": 7
+                },
+                "menos_nombre": {
+                    "description": "Nombre de quien menos lo atendio; null si lo atendio una sola persona",
+                    "type": "string",
+                    "example": "Lucia Vargas"
+                },
+                "menos_persona_clave": {
+                    "description": "Quien menos lo atendio (persona_clave); null si lo atendio una sola persona",
+                    "type": "string",
+                    "example": "e7"
+                },
+                "minutos_servicio": {
+                    "description": "Minutos de trabajo segun el tiempo del servicio en el catalogo",
+                    "type": "integer",
+                    "example": 3600
+                },
+                "participacion_pct": {
+                    "description": "Porcentaje de todas las atenciones del periodo",
+                    "type": "number",
+                    "example": 62.9
+                },
+                "personas": {
+                    "description": "Personas distintas que lo atendieron",
+                    "type": "integer",
+                    "example": 3
+                },
+                "servicio": {
+                    "description": "Servicio tal como se escribio mas veces; vacio si la reserva no tenia servicio",
+                    "type": "string",
+                    "example": "Tirzepatida"
+                },
+                "servicio_clave": {
+                    "description": "Clave del servicio (\"s:\u003cservicio\u003e\" o \"x\" si la reserva no tenia servicio); la misma de los otros reportes",
+                    "type": "string",
+                    "example": "s:tirzepatida"
+                },
+                "sin_duracion_servicio": {
+                    "description": "Atenciones que no suman minutos porque el servicio no tiene tiempo en el catalogo",
+                    "type": "integer",
+                    "example": 0
+                },
+                "top_cantidad": {
+                    "description": "Veces que lo atendio quien mas lo atendio",
+                    "type": "integer",
+                    "example": 70
+                },
+                "top_cargo": {
+                    "description": "Cargo de quien mas lo atendio",
+                    "type": "string",
+                    "example": "Enfermera"
+                },
+                "top_empleado_id": {
+                    "description": "Empleado de RRHH de quien mas lo atendio; null si es un nombre escrito",
+                    "type": "integer",
+                    "example": 4
+                },
+                "top_nombre": {
+                    "description": "Nombre de quien mas lo atendio",
+                    "type": "string",
+                    "example": "Maria Rojas"
+                },
+                "top_participacion_pct": {
+                    "description": "Porcentaje de las atenciones del servicio que hizo quien mas lo atendio",
+                    "type": "number",
+                    "example": 58.3
+                },
+                "top_persona_clave": {
+                    "description": "Quien mas lo atendio (persona_clave)",
+                    "type": "string",
+                    "example": "e4"
+                },
+                "ultima_atencion": {
+                    "description": "Ultima vez que se atendio en el periodo (YYYY-MM-DD)",
+                    "type": "string",
+                    "example": "2026-11-25"
+                },
+                "variacion_pct": {
+                    "description": "Cambio contra el periodo anterior en %; null si antes no se atendio",
+                    "type": "number",
+                    "example": 22.4
                 }
             }
         },
