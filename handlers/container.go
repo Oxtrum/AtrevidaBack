@@ -28,8 +28,10 @@ type Container struct {
 	GastosFijos       *services.GastosFijosService
 	ReporteFinanciero *services.ReporteFinancieroService
 	ReporteClientes   *services.ReporteClientesService
-	RRHH              *services.RRHHService
-	Atenciones        *services.AtencionesService
+	// ReportesEnvio genera los reportes periodicos (PDF y JSON) y los envia por correo.
+	ReportesEnvio *services.ReportesEnvioService
+	RRHH          *services.RRHHService
+	Atenciones    *services.AtencionesService
 	// JobSecret permite al job diario generar gastos fijos sin token de usuario.
 	JobSecret string
 	// Turnstile valida el captcha del formulario publico de reservas (peticiones sin token de usuario).

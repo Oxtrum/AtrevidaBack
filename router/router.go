@@ -283,6 +283,12 @@ func Setup(h *handlers.Container) *gin.Engine {
 		bd.GET("/reportes/financiero", h.AuthRequired, h.AdminSysRequired, h.GetReporteFinanciero)
 		bd.GET("/reportes/clientes", h.AuthRequired, h.AdminSysRequired, h.GetReporteClientes)
 		bd.GET("/reportes/clientes/detalle", h.AuthRequired, h.AdminSysRequired, h.GetReporteClientesDetalle)
+		// Reportes periodicos (diario, semanal, mensual) en PDF y JSON por correo.
+		bd.GET("/reportes/periodicos/archivos", h.AuthRequired, h.AdminSysRequired, h.GetArchivosReportePeriodico)
+		bd.POST("/reportes/periodicos/enviar", h.AuthRequired, h.AdminSysRequired, h.PostEnviarReportePeriodico)
+		bd.GET("/reportes/periodicos/envios", h.AuthRequired, h.AdminSysRequired, h.GetEnviosReportes)
+		bd.GET("/reportes/periodicos/estado", h.AuthRequired, h.AdminSysRequired, h.GetEstadoReportes)
+		bd.POST("/reportes/periodicos/ejecutar", h.AdminSysOrJobSecret, h.PostEjecutarReportesProgramados)
 
 		// Parametros del sistema: lectura para cualquier usuario autenticado, escritura solo admin_sys.
 		bd.GET("/configuracion/publica", h.GetConfiguracionPublica)

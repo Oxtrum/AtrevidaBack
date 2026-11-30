@@ -865,6 +865,21 @@ definitions:
           $ref: '#/definitions/cuenta.Reparto'
         type: array
     type: object
+  handlers.archivosReporteResponse:
+    properties:
+      nombre:
+        description: Nombre base de los archivos, sin extension.
+        example: reporte-diario-2026-11-29
+        type: string
+      pdf_base64:
+        description: PDF del reporte en base64 (se decodifica y se guarda como <nombre>.pdf).
+        example: JVBERi0xLjMK...
+        type: string
+      reporte:
+        allOf:
+        - $ref: '#/definitions/models.ReportePeriodico'
+        description: El reporte completo; es el mismo JSON que se adjunta al correo.
+    type: object
   handlers.atencionesPersonaResponse:
     properties:
       paginacion:
@@ -2081,6 +2096,33 @@ definitions:
         example: 20
         type: integer
     type: object
+  handlers.ejecutarReportesRequest:
+    properties:
+      fecha:
+        description: Dia que se reporta (YYYY-MM-DD). Vacio = hoy en la zona del negocio.
+        example: "2026-11-29"
+        type: string
+      forzar:
+        description: true reenvia aunque ya se haya enviado.
+        example: false
+        type: boolean
+      tipos:
+        description: Tipos a enviar; vacio = los que tocan ese dia (diario siempre,
+          semanal el domingo, mensual el ultimo dia del mes).
+        example:
+        - diario
+        items:
+          type: string
+        type: array
+    type: object
+  handlers.ejecutarReportesResponse:
+    properties:
+      resultados:
+        description: Lo que paso con cada reporte.
+        items:
+          $ref: '#/definitions/services.ResultadoEnvio'
+        type: array
+    type: object
   handlers.empleadoFotoConfirmRequest:
     properties:
       foto_key:
@@ -2196,6 +2238,30 @@ definitions:
         items:
           $ref: '#/definitions/models.Empleado'
         type: array
+    type: object
+  handlers.enviarReporteRequest:
+    properties:
+      fecha:
+        description: Cualquier dia del periodo (YYYY-MM-DD). Vacio = hoy. No puede
+          ser futura.
+        example: "2026-11-29"
+        type: string
+      tipo:
+        description: 'Tipo del reporte: diario, semanal o mensual.'
+        example: semanal
+        type: string
+    type: object
+  handlers.enviosReportesResponse:
+    properties:
+      envios:
+        description: Envios de la pagina, del mas reciente al mas antiguo.
+        items:
+          $ref: '#/definitions/models.EnvioReporte'
+        type: array
+      paginacion:
+        allOf:
+        - $ref: '#/definitions/pagination.Metadata'
+        description: Paginacion (cursor de la siguiente pagina y total si se pidio).
     type: object
   handlers.espacioEdicionRequest:
     properties:
@@ -4096,6 +4162,37 @@ definitions:
         example: qr
         type: string
     type: object
+  models.CategoriaEgreso:
+    properties:
+      anterior:
+        description: Monto en la comparacion principal.
+        example: 8500
+        type: number
+      categoria:
+        description: Nombre de la categoria.
+        example: Sueldos y personal
+        type: string
+      clase:
+        description: FIJO o VARIABLE.
+        example: FIJO
+        type: string
+      pct_egresos:
+        description: Parte de los egresos del periodo.
+        example: 45.2
+        type: number
+      pct_ingresos:
+        description: Parte de los ingresos del periodo; null si no hubo ingresos.
+        example: 30.1
+        type: number
+      valor:
+        description: Monto pagado en el periodo.
+        example: 9000
+        type: number
+      variacion_pct:
+        description: Variacion porcentual; null si antes fue 0.
+        example: 5.9
+        type: number
+    type: object
   models.CategoriaFinanciera:
     properties:
       activo:
@@ -4332,6 +4429,29 @@ definitions:
       ingresos:
         description: Dinero pagado por clientes registrados ese dia
         example: 870
+        type: number
+    type: object
+  models.ClientesPeriodo:
+    properties:
+      clientes_con_deuda:
+        description: Cuantos clientes deben hoy.
+        example: 11
+        type: integer
+      indicadores:
+        description: Indicadores con sus comparaciones (atendidos, nuevos, recurrentes,
+          citas, cancelaciones...).
+        items:
+          $ref: '#/definitions/models.IndicadorPeriodo'
+        type: array
+      por_cobrar:
+        description: Lo que los clientes deben hoy (cargos pendientes menos su saldo
+          a favor).
+        example: 3120
+        type: number
+      saldo_a_favor:
+        description: Dinero que los clientes dejaron a cuenta y todavia no usaron
+          (anticipos).
+        example: 900
         type: number
     type: object
   models.ComboCatalogoPG:
@@ -4805,6 +4925,107 @@ definitions:
       usuario_id:
         type: integer
     type: object
+  models.EnvioReporte:
+    properties:
+      creado_en:
+        description: Cuando se creo el registro.
+        example: "2026-11-29T22:00:01-04:00"
+        type: string
+      desde:
+        description: Primer dia del periodo (YYYY-MM-DD).
+        example: "2026-11-29"
+        type: string
+      destinatario:
+        description: A quien se envio.
+        example: atrevidafit.21@gmail.com
+        type: string
+      enviado_en:
+        description: Cuando se envio; vacio si no se envio.
+        example: "2026-11-29T22:00:06-04:00"
+        type: string
+      error:
+        description: Detalle del error si fallo.
+        example: no se pudo conectar con el servidor de correo
+        type: string
+      estado:
+        description: ENVIANDO, ENVIADO o ERROR.
+        enum:
+        - ENVIANDO
+        - ENVIADO
+        - ERROR
+        example: ENVIADO
+        type: string
+      hasta:
+        description: Ultimo dia del periodo (YYYY-MM-DD).
+        example: "2026-11-29"
+        type: string
+      id:
+        description: ID del envio.
+        example: 12
+        type: integer
+      intentos:
+        description: Intentos realizados.
+        example: 1
+        type: integer
+      origen:
+        description: AUTOMATICO (job de las 22:00) o MANUAL (desde el panel).
+        enum:
+        - AUTOMATICO
+        - MANUAL
+        example: AUTOMATICO
+        type: string
+      solicitado_por:
+        description: Quien lo pidio (solo envios manuales).
+        example: admin
+        type: string
+      tipo:
+        description: 'Tipo del reporte: diario, semanal o mensual.'
+        example: diario
+        type: string
+    type: object
+  models.FilaTendencia:
+    properties:
+      atenciones:
+        description: Atenciones registradas.
+        example: 14
+        type: integer
+      desde:
+        description: Primer dia (YYYY-MM-DD).
+        example: "2026-11-29"
+        type: string
+      egresos:
+        description: Egresos pagados.
+        example: 300
+        type: number
+      es_actual:
+        description: true en la fila del periodo del reporte.
+        example: true
+        type: boolean
+      etiqueta:
+        description: Nombre corto.
+        example: dom 29/11
+        type: string
+      hasta:
+        description: Ultimo dia (YYYY-MM-DD).
+        example: "2026-11-29"
+        type: string
+      ingresos:
+        description: Ingresos totales.
+        example: 1850.5
+        type: number
+      margen_pct:
+        description: Margen (utilidad / ingresos); null si no hubo ingresos.
+        example: 83.8
+        type: number
+      ticket_promedio:
+        description: Ingreso promedio por pago.
+        example: 102.8
+        type: number
+      utilidad:
+        description: Ingresos menos egresos.
+        example: 1550.5
+        type: number
+    type: object
   models.FlujoLocal:
     properties:
       balance:
@@ -5011,6 +5232,56 @@ definitions:
         example: Alquiler Paseo Aranjuez
         type: string
     type: object
+  models.Hallazgo:
+    properties:
+      texto:
+        description: La frase.
+        example: Los ingresos subieron 23,4 % frente al día anterior.
+        type: string
+      tipo:
+        description: positivo, negativo, alerta o info.
+        enum:
+        - positivo
+        - negativo
+        - alerta
+        - info
+        example: positivo
+        type: string
+    type: object
+  models.IndicadorPeriodo:
+    properties:
+      clave:
+        description: Clave estable del indicador (ingresos_total, utilidad_neta, produccion_personal...).
+        example: ingresos_total
+        type: string
+      comparaciones:
+        description: Valor en cada periodo comparado, en el mismo orden que ReportePeriodico.Comparaciones.
+        items:
+          $ref: '#/definitions/models.ValorComparado'
+        type: array
+      mayor_es_mejor:
+        description: true si subir es bueno (ingresos); false si subir es malo (egresos,
+          cancelaciones).
+        example: true
+        type: boolean
+      nombre:
+        description: Nombre legible.
+        example: Ingresos totales
+        type: string
+      unidad:
+        description: 'Unidad: moneda, cantidad, decimal o porcentaje.'
+        enum:
+        - moneda
+        - cantidad
+        - decimal
+        - porcentaje
+        example: moneda
+        type: string
+      valor:
+        description: Valor del periodo.
+        example: 1850.5
+        type: number
+    type: object
   models.InventarioItem:
     properties:
       activo:
@@ -5067,6 +5338,27 @@ definitions:
       unidad_medida:
         example: ML
         type: string
+    type: object
+  models.InventarioPeriodo:
+    properties:
+      costo_insumos:
+        description: Costo de los insumos consumidos en el periodo (servicios y ventas,
+          netos de reversiones).
+        example: 210
+        type: number
+      costo_insumos_pct_ingresos:
+        description: Costo de insumos como porcentaje de los ingresos; null si no
+          hubo ingresos.
+        example: 11.3
+        type: number
+      items_bajo_stock:
+        description: Items en o bajo su stock minimo hoy.
+        example: 3
+        type: integer
+      valor_stock:
+        description: Valor del stock de hoy (a costo de referencia).
+        example: 15230.75
+        type: number
     type: object
   models.JornadaAtencion:
     properties:
@@ -5178,6 +5470,49 @@ definitions:
         example: 4
         type: integer
     type: object
+  models.LineaResultado:
+    properties:
+      clave:
+        description: Clave estable del indicador (ingresos_total, utilidad_neta, produccion_personal...).
+        example: ingresos_total
+        type: string
+      comparaciones:
+        description: Valor en cada periodo comparado, en el mismo orden que ReportePeriodico.Comparaciones.
+        items:
+          $ref: '#/definitions/models.ValorComparado'
+        type: array
+      mayor_es_mejor:
+        description: true si subir es bueno (ingresos); false si subir es malo (egresos,
+          cancelaciones).
+        example: true
+        type: boolean
+      nivel:
+        description: 0 = detalle, 1 = subtotal, 2 = resultado.
+        example: 1
+        type: integer
+      nombre:
+        description: Nombre legible.
+        example: Ingresos totales
+        type: string
+      pct_ingresos:
+        description: Valor como porcentaje de los ingresos totales del periodo; null
+          si no hubo ingresos.
+        example: 42.1
+        type: number
+      unidad:
+        description: 'Unidad: moneda, cantidad, decimal o porcentaje.'
+        enum:
+        - moneda
+        - cantidad
+        - decimal
+        - porcentaje
+        example: moneda
+        type: string
+      valor:
+        description: Valor del periodo.
+        example: 1850.5
+        type: number
+    type: object
   models.LocalConEspacios:
     properties:
       activo:
@@ -5231,6 +5566,22 @@ definitions:
         example: SAN MARTIN
         type: string
     type: object
+  models.LocalPeriodo:
+    properties:
+      indicadores:
+        description: Indicadores del local con sus comparaciones.
+        items:
+          $ref: '#/definitions/models.IndicadorPeriodo'
+        type: array
+      local:
+        description: Nombre del local.
+        example: SAN MARTIN
+        type: string
+      participacion_ingresos_pct:
+        description: Parte de los ingresos de todos los locales.
+        example: 58.3
+        type: number
+    type: object
   models.LocalReservas:
     properties:
       local:
@@ -5239,6 +5590,76 @@ definitions:
       semanas:
         items:
           $ref: '#/definitions/models.Semana'
+        type: array
+    type: object
+  models.MesEnCurso:
+    properties:
+      corte:
+        description: Ultimo dia incluido (YYYY-MM-DD).
+        example: "2026-11-29"
+        type: string
+      dias_del_mes:
+        description: Dias del mes.
+        example: 30
+        type: integer
+      dias_transcurridos:
+        description: Dias del mes transcurridos hasta el corte.
+        example: 29
+        type: integer
+      egresos:
+        description: Egresos pagados del mes hasta el corte.
+        example: 30000
+        type: number
+      ingresos:
+        description: Ingresos del mes hasta el corte.
+        example: 45000
+        type: number
+      mes:
+        description: Mes (YYYY-MM).
+        example: 2026-11
+        type: string
+      mes_anterior_al_corte:
+        description: Ingresos del mes anterior hasta el mismo dia.
+        example: 40000
+        type: number
+      mes_anterior_ingresos:
+        description: Ingresos del mes anterior completo.
+        example: 42000
+        type: number
+      promedio_diario:
+        description: Ingreso promedio por dia transcurrido.
+        example: 1551.72
+        type: number
+      proyeccion_ingresos:
+        description: Ingresos del mes si se mantiene el promedio diario.
+        example: 46551.72
+        type: number
+      proyeccion_vs_mes_anterior_pct:
+        description: Variacion de la proyeccion contra el mes anterior completo; null
+          si fue 0.
+        example: 10.8
+        type: number
+      utilidad:
+        description: Ingresos menos egresos hasta el corte.
+        example: 15000
+        type: number
+      variacion_al_corte_pct:
+        description: Variacion contra el mes anterior al mismo dia; null si fue 0.
+        example: 12.5
+        type: number
+    type: object
+  models.MezclaIngresos:
+    properties:
+      por_linea:
+        description: 'Por linea de negocio: servicios, paquetes, productos, cobros
+          de cuenta, otros.'
+        items:
+          $ref: '#/definitions/models.Participacion'
+        type: array
+      por_metodo:
+        description: Por metodo de pago.
+        items:
+          $ref: '#/definitions/models.Participacion'
         type: array
     type: object
   models.MovimientoFinanciero:
@@ -5612,6 +6033,144 @@ definitions:
       servicio_texto:
         type: string
     type: object
+  models.Participacion:
+    properties:
+      anterior:
+        description: Monto en la comparacion principal.
+        example: 1000
+        type: number
+      cantidad:
+        description: Cantidad (pagos, unidades) en el periodo.
+        example: 12
+        type: integer
+      clave:
+        description: Clave estable.
+        example: servicios
+        type: string
+      nombre:
+        description: Nombre legible.
+        example: Servicios
+        type: string
+      participacion_pct:
+        description: Parte del total del periodo.
+        example: 64.8
+        type: number
+      valor:
+        description: Monto del periodo.
+        example: 1200
+        type: number
+      variacion_pct:
+        description: Variacion porcentual; null si antes fue 0.
+        example: 20
+        type: number
+    type: object
+  models.PeriodoComparado:
+    properties:
+      clave:
+        description: 'Clave estable: anterior, semana_pasada o anio_pasado.'
+        example: anterior
+        type: string
+      desde:
+        description: Primer dia (YYYY-MM-DD).
+        example: "2026-11-28"
+        type: string
+      etiqueta:
+        description: Nombre legible.
+        example: Día anterior (sáb 28/11)
+        type: string
+      hasta:
+        description: Ultimo dia (YYYY-MM-DD).
+        example: "2026-11-28"
+        type: string
+    type: object
+  models.PersonaPeriodo:
+    properties:
+      atenciones:
+        description: Atenciones del periodo.
+        example: 38
+        type: integer
+      atenciones_anterior:
+        description: Atenciones en la comparacion principal.
+        example: 31
+        type: integer
+      atenciones_por_dia:
+        description: Atenciones por dia trabajado.
+        example: 1.9
+        type: number
+      cargo:
+        description: Cargo en RRHH.
+        example: Masajista
+        type: string
+      clave:
+        description: 'Clave estable de la persona: e<id> si esta en RRHH, n<nombre>
+          si no.'
+        example: e4
+        type: string
+      clientes_distintos:
+        description: Clientes distintos atendidos.
+        example: 27
+        type: integer
+      costo_laboral:
+        description: Costo laboral del periodo; null si no esta en RRHH.
+        example: 2400
+        type: number
+      dias_trabajados:
+        description: Dias con al menos una atencion.
+        example: 20
+        type: integer
+      locales:
+        description: Locales donde atendio.
+        example: SAN MARTIN
+        type: string
+      minutos_atendidos:
+        description: Minutos atendidos.
+        example: 2280
+        type: integer
+      nombre:
+        description: Nombre.
+        example: Maria Rojas
+        type: string
+      participacion_pct:
+        description: Parte de la produccion del equipo.
+        example: 30.6
+        type: number
+      posicion:
+        description: Puesto en el ranking por produccion.
+        example: 1
+        type: integer
+      produccion:
+        description: Valor de los servicios que atendio.
+        example: 7600
+        type: number
+      produccion_anterior:
+        description: Produccion en la comparacion principal.
+        example: 6200
+        type: number
+      produccion_por_atencion:
+        description: Produccion por atencion.
+        example: 200
+        type: number
+      produccion_sobre_costo:
+        description: Produccion / costo laboral; null si no hay costo.
+        example: 3.2
+        type: number
+      servicio_top:
+        description: Servicio que mas atendio.
+        example: Masaje reductor
+        type: string
+      servicio_top_cantidad:
+        description: Veces que atendio ese servicio.
+        example: 14
+        type: integer
+      variacion_atenciones_pct:
+        description: Variacion de atenciones; null si antes fue 0.
+        example: 22.6
+        type: number
+      variacion_produccion_pct:
+        description: Variacion de la produccion; null si antes fue 0.
+        example: 22.6
+        type: number
+    type: object
   models.PersonalAtenciones:
     properties:
       atenciones:
@@ -5710,6 +6269,39 @@ definitions:
         description: Cambio contra el periodo anterior en %; null si antes no atendio
         example: 22.6
         type: number
+    type: object
+  models.PersonalLocal:
+    properties:
+      local:
+        description: Nombre del local.
+        example: SAN MARTIN
+        type: string
+      ranking:
+        description: Cada persona en ese local.
+        items:
+          $ref: '#/definitions/models.PersonaPeriodo'
+        type: array
+      resumen:
+        allOf:
+        - $ref: '#/definitions/models.ResumenPersonal'
+        description: Totales del local.
+    type: object
+  models.PersonalPeriodo:
+    properties:
+      locales:
+        description: El mismo analisis por local.
+        items:
+          $ref: '#/definitions/models.PersonalLocal'
+        type: array
+      ranking:
+        description: Cada persona, de la que mas produjo a la que menos.
+        items:
+          $ref: '#/definitions/models.PersonaPeriodo'
+        type: array
+      resumen:
+        allOf:
+        - $ref: '#/definitions/models.ResumenPersonal'
+        description: Todo el equipo.
     type: object
   models.PlanCompletoPG:
     properties:
@@ -6129,6 +6721,35 @@ definitions:
         example: 15000
         type: number
     type: object
+  models.PuntoEquilibrio:
+    properties:
+      alcanzado_pct:
+        description: Ingresos del mes / ingresos de equilibrio.
+        example: 184.9
+        type: number
+      egresos_fijos:
+        description: Egresos fijos pagados del mes.
+        example: 20000
+        type: number
+      egresos_variables:
+        description: Egresos variables pagados del mes.
+        example: 8000
+        type: number
+      holgura:
+        description: Ingresos del mes menos ingresos de equilibrio (positivo = por
+          encima).
+        example: 20669.1
+        type: number
+      ingresos_equilibrio:
+        description: Egresos fijos / margen de contribucion; null si el margen de
+          contribucion no es positivo.
+        example: 24330.9
+        type: number
+      margen_contribucion_pct:
+        description: (Ingresos - egresos variables) / ingresos.
+        example: 82.2
+        type: number
+    type: object
   models.PuntoSerieFinanciera:
     properties:
       egresos:
@@ -6414,6 +7035,122 @@ definitions:
       valor_stock:
         example: 5400
         type: number
+    type: object
+  models.ReportePeriodico:
+    properties:
+      clientes:
+        allOf:
+        - $ref: '#/definitions/models.ClientesPeriodo'
+        description: Indicadores agregados de clientes (sin nombres).
+      comparaciones:
+        description: Periodos contra los que se compara; el primero es la comparacion
+          principal.
+        items:
+          $ref: '#/definitions/models.PeriodoComparado'
+        type: array
+      desde:
+        description: Primer dia del periodo (YYYY-MM-DD).
+        example: "2026-11-29"
+        type: string
+      egresos:
+        description: Egresos pagados por categoria, comparados con la comparacion
+          principal.
+        items:
+          $ref: '#/definitions/models.CategoriaEgreso'
+        type: array
+      estado_resultados:
+        description: Estado de resultados del periodo, linea por linea, con sus comparaciones.
+        items:
+          $ref: '#/definitions/models.LineaResultado'
+        type: array
+      generado_en:
+        description: Momento en que se genero, en la zona horaria del negocio (RFC
+          3339).
+        example: "2026-11-29T22:00:05-04:00"
+        type: string
+      hallazgos:
+        description: Lo mas importante del periodo, en frases cortas, de lo mas relevante
+          a lo menos.
+        items:
+          $ref: '#/definitions/models.Hallazgo'
+        type: array
+      hasta:
+        description: Ultimo dia del periodo (YYYY-MM-DD).
+        example: "2026-11-29"
+        type: string
+      indicadores:
+        description: Indicadores clave (tablero ejecutivo) con sus comparaciones.
+        items:
+          $ref: '#/definitions/models.IndicadorPeriodo'
+        type: array
+      ingresos:
+        allOf:
+        - $ref: '#/definitions/models.MezclaIngresos'
+        description: 'De donde vienen los ingresos: por linea de negocio y por metodo
+          de pago.'
+      inventario:
+        allOf:
+        - $ref: '#/definitions/models.InventarioPeriodo'
+        description: Inventario de hoy y costo de los insumos consumidos en el periodo.
+      locales:
+        description: Resultados por local con sus comparaciones.
+        items:
+          $ref: '#/definitions/models.LocalPeriodo'
+        type: array
+      mes_en_curso:
+        allOf:
+        - $ref: '#/definitions/models.MesEnCurso'
+        description: Mes en curso hasta la fecha y proyeccion al cierre (solo diario
+          y semanal).
+      moneda:
+        description: Moneda de todos los montos.
+        example: Bs
+        type: string
+      notas:
+        description: Como se calcula cada numero.
+        items:
+          type: string
+        type: array
+      personal:
+        allOf:
+        - $ref: '#/definitions/models.PersonalPeriodo'
+        description: Rendimiento del personal, en general y por local.
+      punto_equilibrio:
+        allOf:
+        - $ref: '#/definitions/models.PuntoEquilibrio'
+        description: Punto de equilibrio del mes (solo mensual).
+      servicios:
+        description: Servicios realizados (atenciones registradas), del que mas produjo
+          al que menos.
+        items:
+          $ref: '#/definitions/models.ServicioPeriodo'
+        type: array
+      tendencia:
+        allOf:
+        - $ref: '#/definitions/models.TendenciaPeriodo'
+        description: 'Evolucion: ultimos 7 dias (diario), semanas del mes (semanal)
+          o ultimos 6 meses (mensual).'
+      tipo:
+        description: 'Tipo del reporte: diario, semanal o mensual.'
+        enum:
+        - diario
+        - semanal
+        - mensual
+        example: diario
+        type: string
+      titulo:
+        description: Titulo legible del reporte.
+        example: Reporte diario del domingo 29 de noviembre de 2026
+        type: string
+      version:
+        description: Version del formato del JSON; sube si cambia alguna clave.
+        example: 2
+        type: integer
+      zona_horaria:
+        description: 'Zona horaria del negocio: los cobros se asignan al dia de esta
+          zona.'
+        example: America/La_Paz
+        type: string
     type: object
   models.ReposicionInsumo:
     properties:
@@ -6732,6 +7469,64 @@ definitions:
         example: 13.9
         type: number
     type: object
+  models.ResumenPersonal:
+    properties:
+      atenciones:
+        description: Atenciones registradas.
+        example: 124
+        type: integer
+      atenciones_anterior:
+        description: Atenciones en la comparacion principal.
+        example: 110
+        type: integer
+      atenciones_por_persona:
+        description: Atenciones por persona.
+        example: 20.7
+        type: number
+      atenciones_sin_valor:
+        description: 'Atenciones cuyo servicio no tiene precio: no suman produccion.'
+        example: 3
+        type: integer
+      costo_laboral:
+        description: Costo laboral del periodo de las personas registradas en RRHH
+          (planilla o sueldo prorrateado).
+        example: 8000
+        type: number
+      minutos_atendidos:
+        description: Minutos atendidos (con hora de inicio y fin).
+        example: 7440
+        type: integer
+      personas:
+        description: Personas que atendieron.
+        example: 6
+        type: integer
+      produccion:
+        description: Valor de los servicios atendidos (precio de la reserva, del paquete
+          por sesion o de catalogo).
+        example: 24800
+        type: number
+      produccion_anterior:
+        description: Produccion en la comparacion principal.
+        example: 22000
+        type: number
+      produccion_por_atencion:
+        description: Produccion por atencion.
+        example: 200
+        type: number
+      produccion_sobre_costo:
+        description: Produccion de esas personas dividida por su costo laboral; null
+          si no hay costo.
+        example: 3.1
+        type: number
+      variacion_atenciones_pct:
+        description: Variacion de atenciones; null si antes fue 0.
+        example: 12.7
+        type: number
+      variacion_produccion_pct:
+        description: Variacion de la produccion; null si antes fue 0.
+        example: 12.7
+        type: number
+    type: object
   models.SeguimientoItem:
     properties:
       atencion_id:
@@ -6871,6 +7666,41 @@ definitions:
       visible_paciente_nuevo:
         example: true
         type: boolean
+    type: object
+  models.ServicioPeriodo:
+    properties:
+      atenciones:
+        description: Veces que se realizo.
+        example: 9
+        type: integer
+      atenciones_anterior:
+        description: Veces en la comparacion principal.
+        example: 7
+        type: integer
+      participacion_pct:
+        description: Parte de la produccion total.
+        example: 18.4
+        type: number
+      personas:
+        description: Personas distintas que lo realizaron.
+        example: 3
+        type: integer
+      produccion:
+        description: Valor de las atenciones de ese servicio.
+        example: 1800
+        type: number
+      servicio:
+        description: Nombre del servicio.
+        example: Masaje reductor
+        type: string
+      top_nombre:
+        description: Quien lo realizo mas veces.
+        example: Maria Rojas
+        type: string
+      variacion_pct:
+        description: Variacion; null si antes fue 0.
+        example: 28.6
+        type: number
     type: object
   models.ServicioPersonal:
     properties:
@@ -7104,6 +7934,18 @@ definitions:
         example: PASEO ARANJUEZ
         type: string
     type: object
+  models.TendenciaPeriodo:
+    properties:
+      filas:
+        description: Filas de la mas antigua a la mas reciente.
+        items:
+          $ref: '#/definitions/models.FilaTendencia'
+        type: array
+      titulo:
+        description: Que muestra la tendencia.
+        example: Últimos 7 días
+        type: string
+    type: object
   models.TipoBono:
     properties:
       activo:
@@ -7171,6 +8013,26 @@ definitions:
         example: admin
         type: string
     type: object
+  models.ValorComparado:
+    properties:
+      clave:
+        description: Clave del periodo comparado.
+        example: anterior
+        type: string
+      diferencia:
+        description: Valor actual menos este valor (en puntos si la unidad es porcentaje).
+        example: 350.5
+        type: number
+      valor:
+        description: Valor en ese periodo.
+        example: 1500
+        type: number
+      variacion_pct:
+        description: Variacion porcentual; null si el valor comparado es 0 o la unidad
+          es porcentaje.
+        example: 23.4
+        type: number
+    type: object
   pagination.Metadata:
     properties:
       has_more:
@@ -7197,6 +8059,28 @@ definitions:
         type: string
       plan:
         $ref: '#/definitions/cuenta.PlanCobro'
+    type: object
+  services.EstadoReportes:
+    properties:
+      correo_configurado:
+        description: Si hay cuenta de correo configurada.
+        example: true
+        type: boolean
+      destinatarios:
+        description: A quien se envian.
+        example:
+        - atrevidafit.21@gmail.com
+        items:
+          type: string
+        type: array
+      habilitado:
+        description: Si el envio automatico nocturno esta activo.
+        example: true
+        type: boolean
+      hora:
+        description: Hora de envio en la zona del negocio.
+        example: "22:00"
+        type: string
     type: object
   services.PagoResumenFiltros:
     properties:
@@ -7400,6 +8284,41 @@ definitions:
         type: string
       tipo:
         example: M
+        type: string
+    type: object
+  services.ResultadoEnvio:
+    properties:
+      desde:
+        description: Primer dia del periodo (YYYY-MM-DD).
+        example: "2026-11-29"
+        type: string
+      detalle:
+        description: Detalle del error o del motivo por el que se omitio.
+        example: ya se envio
+        type: string
+      envio_id:
+        description: ID del registro en el historial; 0 si se omitio.
+        example: 12
+        type: integer
+      estado:
+        description: |-
+          ENVIADO; OMITIDO (ya se habia enviado); ERROR; EN_CURSO (otro proceso lo esta enviando) o PENDIENTE (no alcanzo
+          el tiempo de la invocacion). Los tres ultimos se reintentan.
+        enum:
+        - ENVIADO
+        - OMITIDO
+        - ERROR
+        - EN_CURSO
+        - PENDIENTE
+        example: ENVIADO
+        type: string
+      hasta:
+        description: Ultimo dia del periodo (YYYY-MM-DD).
+        example: "2026-11-29"
+        type: string
+      tipo:
+        description: 'Tipo del reporte: diario, semanal o mensual.'
+        example: diario
         type: string
     type: object
   services.VentaDetalleLinea:
@@ -15174,6 +16093,292 @@ paths:
       summary: Reporte financiero (ingresos vs egresos)
       tags:
       - Reportes
+  /bd/reportes/periodicos/archivos:
+    get:
+      description: 'Genera el reporte diario, semanal o mensual que contiene a la
+        fecha y devuelve su PDF (en base64, para que viaje bien por API Gateway) y
+        su JSON. Es exactamente lo que se adjunta al correo. Diario: el dia, comparado
+        con el dia anterior y con el mismo dia de la semana pasada. Semanal: lunes
+        a domingo, comparado con la semana anterior, mas las semanas del mes. Mensual:
+        el mes, comparado con el mes anterior y con el mismo mes del anio pasado,
+        mas los ultimos 6 meses. Ninguna lista se recorta. Requiere token Bearer con
+        rol admin_sys.'
+      parameters:
+      - default: Bearer <token>
+        description: Token Bearer
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: diario, semanal o mensual
+        enum:
+        - diario
+        - semanal
+        - mensual
+        in: query
+        name: tipo
+        required: true
+        type: string
+      - description: Cualquier dia del periodo, YYYY-MM-DD (por defecto hoy)
+        in: query
+        name: fecha
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/utils.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/handlers.archivosReporteResponse'
+              type: object
+        "400":
+          description: 'Error de validacion: tipo invalido, fecha con formato invalido
+            o futura'
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "401":
+          description: Token requerido, invalido o expirado
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "403":
+          description: Usuario no autorizado
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "500":
+          description: Error interno del servidor
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Descargar un reporte periodico
+      tags:
+      - Reportes periodicos
+  /bd/reportes/periodicos/ejecutar:
+    post:
+      consumes:
+      - application/json
+      description: 'Hace lo mismo que el job de las 22:00: envia el reporte diario
+        y, si corresponde, el semanal (domingo) y el mensual (ultimo dia del mes).
+        Cada reporte automatico se envia una sola vez: si ya se envio se omite, salvo
+        forzar=true; si fallo, se reintenta. Normalmente lo invoca EventBridge Scheduler
+        directo al Lambda; este endpoint es la alternativa por HTTP. Requiere REPORTES_HABILITADO=true.
+        Acepta token Bearer con rol admin_sys o el header X-Job-Secret.'
+      parameters:
+      - default: Bearer <token>
+        description: Token Bearer (admin_sys) si no se usa X-Job-Secret
+        in: header
+        name: Authorization
+        type: string
+      - description: Secreto interno del job
+        in: header
+        name: X-Job-Secret
+        type: string
+      - description: Opciones (todas opcionales)
+        in: body
+        name: payload
+        schema:
+          $ref: '#/definitions/handlers.ejecutarReportesRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/utils.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/handlers.ejecutarReportesResponse'
+              type: object
+        "400":
+          description: 'Error de validacion: fecha o tipo invalidos'
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "401":
+          description: Token o secreto requerido, invalido o expirado
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "403":
+          description: Usuario no autorizado
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "409":
+          description: Envio automatico deshabilitado (REPORTES_HABILITADO)
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "500":
+          description: Error interno del servidor
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Ejecutar el envio nocturno de reportes
+      tags:
+      - Reportes periodicos
+  /bd/reportes/periodicos/enviar:
+    post:
+      consumes:
+      - application/json
+      description: Genera y envia ahora, a los destinatarios configurados (REPORTES_DESTINO),
+        el reporte del tipo y fecha pedidos, con el PDF y el JSON adjuntos. Sirve
+        para reenviar uno que fallo o para pedir uno de otra fecha; no depende de
+        que el envio automatico este habilitado. Queda en el historial como MANUAL.
+        Si el correo falla responde 200 con estado ERROR y el detalle. Requiere token
+        Bearer con rol admin_sys.
+      parameters:
+      - default: Bearer <token>
+        description: Token Bearer
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: Tipo y fecha del reporte
+        in: body
+        name: payload
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.enviarReporteRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/utils.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/services.ResultadoEnvio'
+              type: object
+        "400":
+          description: 'Error de validacion: tipo invalido, fecha con formato invalido
+            o futura'
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "401":
+          description: Token requerido, invalido o expirado
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "403":
+          description: Usuario no autorizado
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "500":
+          description: Error interno del servidor
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Enviar un reporte periodico por correo
+      tags:
+      - Reportes periodicos
+  /bd/reportes/periodicos/envios:
+    get:
+      description: Lista los envios de reportes periodicos (automaticos y manuales),
+        del mas reciente al mas antiguo, con su estado y el error si fallo. Paginado.
+        Requiere token Bearer con rol admin_sys.
+      parameters:
+      - default: Bearer <token>
+        description: Token Bearer
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      - description: diario, semanal o mensual
+        enum:
+        - diario
+        - semanal
+        - mensual
+        in: query
+        name: tipo
+        type: string
+      - description: Tamano de pagina
+        example: 20
+        in: query
+        name: limit
+        type: integer
+      - description: Cursor de la pagina siguiente
+        in: query
+        name: cursor
+        type: string
+      - description: Incluir el total de envios
+        in: query
+        name: include_total
+        type: boolean
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/utils.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/handlers.enviosReportesResponse'
+              type: object
+        "400":
+          description: 'Error de validacion: tipo, limit o cursor invalidos'
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "401":
+          description: Token requerido, invalido o expirado
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "403":
+          description: Usuario no autorizado
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "500":
+          description: Error interno del servidor
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Historial de envios de reportes
+      tags:
+      - Reportes periodicos
+  /bd/reportes/periodicos/estado:
+    get:
+      description: Dice si el envio automatico de las 22:00 esta activo, si hay cuenta
+        de correo configurada y a quien se envia. No expone secretos. Requiere token
+        Bearer con rol admin_sys.
+      parameters:
+      - default: Bearer <token>
+        description: Token Bearer
+        in: header
+        name: Authorization
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            allOf:
+            - $ref: '#/definitions/utils.APIResponse'
+            - properties:
+                data:
+                  $ref: '#/definitions/services.EstadoReportes'
+              type: object
+        "401":
+          description: Token requerido, invalido o expirado
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+        "403":
+          description: Usuario no autorizado
+          schema:
+            $ref: '#/definitions/utils.APIResponse'
+      security:
+      - BearerAuth: []
+      summary: Configuracion de los reportes por correo
+      tags:
+      - Reportes periodicos
   /bd/reservas:
     get:
       description: Devuelve reservas en formato plano (sin agrupar por local). La

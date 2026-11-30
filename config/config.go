@@ -16,8 +16,34 @@ type Config struct {
 	Storage StorageConfig
 	// Turnstile valida el captcha del formulario publico de reservas.
 	Turnstile TurnstileConfig
-	S3      S3Config
-	Jobs    JobsConfig
+	S3        S3Config
+	Jobs      JobsConfig
+	// Correo es la cuenta SMTP con la que se envian los reportes (Gmail con contrasena de aplicacion).
+	Correo CorreoConfig
+	// Reportes configura el envio nocturno de los reportes diario, semanal y mensual.
+	Reportes ReportesConfig
+}
+
+// CorreoConfig es la cuenta SMTP. Sin User o Password no se envia ningun correo (el envio queda con error).
+type CorreoConfig struct {
+	// Host del servidor SMTP (SMTP_HOST, por defecto smtp.gmail.com).
+	Host string
+	// Port: 587 (STARTTLS, por defecto) o 465 (TLS directo) (SMTP_PORT).
+	Port string
+	// User es la cuenta que envia (SMTP_USER).
+	User string
+	// Password es la contrasena de aplicacion de Gmail (SMTP_APP_PASSWORD). Nunca se registra en logs.
+	Password string
+	// From es la direccion del remitente (SMTP_FROM); vacio = User.
+	From string
+}
+
+// ReportesConfig configura los reportes periodicos por correo.
+type ReportesConfig struct {
+	// Destino: correos que reciben los reportes, separados por coma (REPORTES_DESTINO).
+	Destino []string
+	// Habilitado activa el envio automatico de las 22:00 (REPORTES_HABILITADO=true).
+	Habilitado bool
 }
 
 // TurnstileConfig son los datos para validar tokens de Cloudflare Turnstile (siteverify).
@@ -106,6 +132,17 @@ func Load() {
 		},
 		Jobs: JobsConfig{
 			Secret: os.Getenv("JOB_SECRET"),
+		},
+		Correo: CorreoConfig{
+			Host:     getEnvDefault("SMTP_HOST", "smtp.gmail.com"),
+			Port:     getEnvDefault("SMTP_PORT", "587"),
+			User:     strings.TrimSpace(os.Getenv("SMTP_USER")),
+			Password: strings.ReplaceAll(os.Getenv("SMTP_APP_PASSWORD"), " ", ""),
+			From:     strings.TrimSpace(os.Getenv("SMTP_FROM")),
+		},
+		Reportes: ReportesConfig{
+			Destino:    splitCSV(os.Getenv("REPORTES_DESTINO")),
+			Habilitado: strings.EqualFold(strings.TrimSpace(os.Getenv("REPORTES_HABILITADO")), "true"),
 		},
 	}
 }

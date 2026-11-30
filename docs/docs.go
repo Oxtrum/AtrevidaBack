@@ -11364,6 +11364,431 @@ const docTemplate = `{
                 }
             }
         },
+        "/bd/reportes/periodicos/archivos": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Genera el reporte diario, semanal o mensual que contiene a la fecha y devuelve su PDF (en base64, para que viaje bien por API Gateway) y su JSON. Es exactamente lo que se adjunta al correo. Diario: el dia, comparado con el dia anterior y con el mismo dia de la semana pasada. Semanal: lunes a domingo, comparado con la semana anterior, mas las semanas del mes. Mensual: el mes, comparado con el mes anterior y con el mismo mes del anio pasado, mas los ultimos 6 meses. Ninguna lista se recorta. Requiere token Bearer con rol admin_sys.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Reportes periodicos"
+                ],
+                "summary": "Descargar un reporte periodico",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003ctoken\u003e",
+                        "description": "Token Bearer",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "diario",
+                            "semanal",
+                            "mensual"
+                        ],
+                        "type": "string",
+                        "description": "diario, semanal o mensual",
+                        "name": "tipo",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cualquier dia del periodo, YYYY-MM-DD (por defecto hoy)",
+                        "name": "fecha",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/utils.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handlers.archivosReporteResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Error de validacion: tipo invalido, fecha con formato invalido o futura",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Token requerido, invalido o expirado",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Usuario no autorizado",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Error interno del servidor",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/bd/reportes/periodicos/ejecutar": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Hace lo mismo que el job de las 22:00: envia el reporte diario y, si corresponde, el semanal (domingo) y el mensual (ultimo dia del mes). Cada reporte automatico se envia una sola vez: si ya se envio se omite, salvo forzar=true; si fallo, se reintenta. Normalmente lo invoca EventBridge Scheduler directo al Lambda; este endpoint es la alternativa por HTTP. Requiere REPORTES_HABILITADO=true. Acepta token Bearer con rol admin_sys o el header X-Job-Secret.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Reportes periodicos"
+                ],
+                "summary": "Ejecutar el envio nocturno de reportes",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003ctoken\u003e",
+                        "description": "Token Bearer (admin_sys) si no se usa X-Job-Secret",
+                        "name": "Authorization",
+                        "in": "header"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Secreto interno del job",
+                        "name": "X-Job-Secret",
+                        "in": "header"
+                    },
+                    {
+                        "description": "Opciones (todas opcionales)",
+                        "name": "payload",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ejecutarReportesRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/utils.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handlers.ejecutarReportesResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Error de validacion: fecha o tipo invalidos",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Token o secreto requerido, invalido o expirado",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Usuario no autorizado",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "409": {
+                        "description": "Envio automatico deshabilitado (REPORTES_HABILITADO)",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Error interno del servidor",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/bd/reportes/periodicos/enviar": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Genera y envia ahora, a los destinatarios configurados (REPORTES_DESTINO), el reporte del tipo y fecha pedidos, con el PDF y el JSON adjuntos. Sirve para reenviar uno que fallo o para pedir uno de otra fecha; no depende de que el envio automatico este habilitado. Queda en el historial como MANUAL. Si el correo falla responde 200 con estado ERROR y el detalle. Requiere token Bearer con rol admin_sys.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Reportes periodicos"
+                ],
+                "summary": "Enviar un reporte periodico por correo",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003ctoken\u003e",
+                        "description": "Token Bearer",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "description": "Tipo y fecha del reporte",
+                        "name": "payload",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.enviarReporteRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/utils.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/services.ResultadoEnvio"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Error de validacion: tipo invalido, fecha con formato invalido o futura",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Token requerido, invalido o expirado",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Usuario no autorizado",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Error interno del servidor",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/bd/reportes/periodicos/envios": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Lista los envios de reportes periodicos (automaticos y manuales), del mas reciente al mas antiguo, con su estado y el error si fallo. Paginado. Requiere token Bearer con rol admin_sys.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Reportes periodicos"
+                ],
+                "summary": "Historial de envios de reportes",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003ctoken\u003e",
+                        "description": "Token Bearer",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    },
+                    {
+                        "enum": [
+                            "diario",
+                            "semanal",
+                            "mensual"
+                        ],
+                        "type": "string",
+                        "description": "diario, semanal o mensual",
+                        "name": "tipo",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "example": 20,
+                        "description": "Tamano de pagina",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Cursor de la pagina siguiente",
+                        "name": "cursor",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Incluir el total de envios",
+                        "name": "include_total",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/utils.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/handlers.enviosReportesResponse"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "400": {
+                        "description": "Error de validacion: tipo, limit o cursor invalidos",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Token requerido, invalido o expirado",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Usuario no autorizado",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Error interno del servidor",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/bd/reportes/periodicos/estado": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Dice si el envio automatico de las 22:00 esta activo, si hay cuenta de correo configurada y a quien se envia. No expone secretos. Requiere token Bearer con rol admin_sys.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Reportes periodicos"
+                ],
+                "summary": "Configuracion de los reportes por correo",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "default": "Bearer \u003ctoken\u003e",
+                        "description": "Token Bearer",
+                        "name": "Authorization",
+                        "in": "header",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "allOf": [
+                                {
+                                    "$ref": "#/definitions/utils.APIResponse"
+                                },
+                                {
+                                    "type": "object",
+                                    "properties": {
+                                        "data": {
+                                            "$ref": "#/definitions/services.EstadoReportes"
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    "401": {
+                        "description": "Token requerido, invalido o expirado",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Usuario no autorizado",
+                        "schema": {
+                            "$ref": "#/definitions/utils.APIResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/bd/reservas": {
             "get": {
                 "description": "Devuelve reservas en formato plano (sin agrupar por local). La paginacion es opcional. Los filtros de busqueda y vigencia se aplican antes de LIMIT y del conteo. ` + "`" + `orden=cronologico` + "`" + ` ordena por fecha, hora, local e ID; sin ese parametro conserva el orden legacy por local.",
@@ -17196,6 +17621,29 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.archivosReporteResponse": {
+            "type": "object",
+            "properties": {
+                "nombre": {
+                    "description": "Nombre base de los archivos, sin extension.",
+                    "type": "string",
+                    "example": "reporte-diario-2026-11-29"
+                },
+                "pdf_base64": {
+                    "description": "PDF del reporte en base64 (se decodifica y se guarda como \u003cnombre\u003e.pdf).",
+                    "type": "string",
+                    "example": "JVBERi0xLjMK..."
+                },
+                "reporte": {
+                    "description": "El reporte completo; es el mismo JSON que se adjunta al correo.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.ReportePeriodico"
+                        }
+                    ]
+                }
+            }
+        },
         "handlers.atencionesPersonaResponse": {
             "type": "object",
             "properties": {
@@ -18792,6 +19240,43 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.ejecutarReportesRequest": {
+            "type": "object",
+            "properties": {
+                "fecha": {
+                    "description": "Dia que se reporta (YYYY-MM-DD). Vacio = hoy en la zona del negocio.",
+                    "type": "string",
+                    "example": "2026-11-29"
+                },
+                "forzar": {
+                    "description": "true reenvia aunque ya se haya enviado.",
+                    "type": "boolean",
+                    "example": false
+                },
+                "tipos": {
+                    "description": "Tipos a enviar; vacio = los que tocan ese dia (diario siempre, semanal el domingo, mensual el ultimo dia del mes).",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "diario"
+                    ]
+                }
+            }
+        },
+        "handlers.ejecutarReportesResponse": {
+            "type": "object",
+            "properties": {
+                "resultados": {
+                    "description": "Lo que paso con cada reporte.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/services.ResultadoEnvio"
+                    }
+                }
+            }
+        },
         "handlers.empleadoFotoConfirmRequest": {
             "type": "object",
             "required": [
@@ -18945,6 +19430,41 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/models.Empleado"
                     }
+                }
+            }
+        },
+        "handlers.enviarReporteRequest": {
+            "type": "object",
+            "properties": {
+                "fecha": {
+                    "description": "Cualquier dia del periodo (YYYY-MM-DD). Vacio = hoy. No puede ser futura.",
+                    "type": "string",
+                    "example": "2026-11-29"
+                },
+                "tipo": {
+                    "description": "Tipo del reporte: diario, semanal o mensual.",
+                    "type": "string",
+                    "example": "semanal"
+                }
+            }
+        },
+        "handlers.enviosReportesResponse": {
+            "type": "object",
+            "properties": {
+                "envios": {
+                    "description": "Envios de la pagina, del mas reciente al mas antiguo.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.EnvioReporte"
+                    }
+                },
+                "paginacion": {
+                    "description": "Paginacion (cursor de la siguiente pagina y total si se pidio).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/pagination.Metadata"
+                        }
+                    ]
                 }
             }
         },
@@ -21556,6 +22076,46 @@ const docTemplate = `{
                 }
             }
         },
+        "models.CategoriaEgreso": {
+            "type": "object",
+            "properties": {
+                "anterior": {
+                    "description": "Monto en la comparacion principal.",
+                    "type": "number",
+                    "example": 8500
+                },
+                "categoria": {
+                    "description": "Nombre de la categoria.",
+                    "type": "string",
+                    "example": "Sueldos y personal"
+                },
+                "clase": {
+                    "description": "FIJO o VARIABLE.",
+                    "type": "string",
+                    "example": "FIJO"
+                },
+                "pct_egresos": {
+                    "description": "Parte de los egresos del periodo.",
+                    "type": "number",
+                    "example": 45.2
+                },
+                "pct_ingresos": {
+                    "description": "Parte de los ingresos del periodo; null si no hubo ingresos.",
+                    "type": "number",
+                    "example": 30.1
+                },
+                "valor": {
+                    "description": "Monto pagado en el periodo.",
+                    "type": "number",
+                    "example": 9000
+                },
+                "variacion_pct": {
+                    "description": "Variacion porcentual; null si antes fue 0.",
+                    "type": "number",
+                    "example": 5.9
+                }
+            }
+        },
         "models.CategoriaFinanciera": {
             "type": "object",
             "properties": {
@@ -21859,6 +22419,33 @@ const docTemplate = `{
                     "description": "Dinero pagado por clientes registrados ese dia",
                     "type": "number",
                     "example": 870
+                }
+            }
+        },
+        "models.ClientesPeriodo": {
+            "type": "object",
+            "properties": {
+                "clientes_con_deuda": {
+                    "description": "Cuantos clientes deben hoy.",
+                    "type": "integer",
+                    "example": 11
+                },
+                "indicadores": {
+                    "description": "Indicadores con sus comparaciones (atendidos, nuevos, recurrentes, citas, cancelaciones...).",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.IndicadorPeriodo"
+                    }
+                },
+                "por_cobrar": {
+                    "description": "Lo que los clientes deben hoy (cargos pendientes menos su saldo a favor).",
+                    "type": "number",
+                    "example": 3120
+                },
+                "saldo_a_favor": {
+                    "description": "Dinero que los clientes dejaron a cuenta y todavia no usaron (anticipos).",
+                    "type": "number",
+                    "example": 900
                 }
             }
         },
@@ -22497,6 +23084,135 @@ const docTemplate = `{
                 }
             }
         },
+        "models.EnvioReporte": {
+            "type": "object",
+            "properties": {
+                "creado_en": {
+                    "description": "Cuando se creo el registro.",
+                    "type": "string",
+                    "example": "2026-11-29T22:00:01-04:00"
+                },
+                "desde": {
+                    "description": "Primer dia del periodo (YYYY-MM-DD).",
+                    "type": "string",
+                    "example": "2026-11-29"
+                },
+                "destinatario": {
+                    "description": "A quien se envio.",
+                    "type": "string",
+                    "example": "atrevidafit.21@gmail.com"
+                },
+                "enviado_en": {
+                    "description": "Cuando se envio; vacio si no se envio.",
+                    "type": "string",
+                    "example": "2026-11-29T22:00:06-04:00"
+                },
+                "error": {
+                    "description": "Detalle del error si fallo.",
+                    "type": "string",
+                    "example": "no se pudo conectar con el servidor de correo"
+                },
+                "estado": {
+                    "description": "ENVIANDO, ENVIADO o ERROR.",
+                    "type": "string",
+                    "enum": [
+                        "ENVIANDO",
+                        "ENVIADO",
+                        "ERROR"
+                    ],
+                    "example": "ENVIADO"
+                },
+                "hasta": {
+                    "description": "Ultimo dia del periodo (YYYY-MM-DD).",
+                    "type": "string",
+                    "example": "2026-11-29"
+                },
+                "id": {
+                    "description": "ID del envio.",
+                    "type": "integer",
+                    "example": 12
+                },
+                "intentos": {
+                    "description": "Intentos realizados.",
+                    "type": "integer",
+                    "example": 1
+                },
+                "origen": {
+                    "description": "AUTOMATICO (job de las 22:00) o MANUAL (desde el panel).",
+                    "type": "string",
+                    "enum": [
+                        "AUTOMATICO",
+                        "MANUAL"
+                    ],
+                    "example": "AUTOMATICO"
+                },
+                "solicitado_por": {
+                    "description": "Quien lo pidio (solo envios manuales).",
+                    "type": "string",
+                    "example": "admin"
+                },
+                "tipo": {
+                    "description": "Tipo del reporte: diario, semanal o mensual.",
+                    "type": "string",
+                    "example": "diario"
+                }
+            }
+        },
+        "models.FilaTendencia": {
+            "type": "object",
+            "properties": {
+                "atenciones": {
+                    "description": "Atenciones registradas.",
+                    "type": "integer",
+                    "example": 14
+                },
+                "desde": {
+                    "description": "Primer dia (YYYY-MM-DD).",
+                    "type": "string",
+                    "example": "2026-11-29"
+                },
+                "egresos": {
+                    "description": "Egresos pagados.",
+                    "type": "number",
+                    "example": 300
+                },
+                "es_actual": {
+                    "description": "true en la fila del periodo del reporte.",
+                    "type": "boolean",
+                    "example": true
+                },
+                "etiqueta": {
+                    "description": "Nombre corto.",
+                    "type": "string",
+                    "example": "dom 29/11"
+                },
+                "hasta": {
+                    "description": "Ultimo dia (YYYY-MM-DD).",
+                    "type": "string",
+                    "example": "2026-11-29"
+                },
+                "ingresos": {
+                    "description": "Ingresos totales.",
+                    "type": "number",
+                    "example": 1850.5
+                },
+                "margen_pct": {
+                    "description": "Margen (utilidad / ingresos); null si no hubo ingresos.",
+                    "type": "number",
+                    "example": 83.8
+                },
+                "ticket_promedio": {
+                    "description": "Ingreso promedio por pago.",
+                    "type": "number",
+                    "example": 102.8
+                },
+                "utilidad": {
+                    "description": "Ingresos menos egresos.",
+                    "type": "number",
+                    "example": 1550.5
+                }
+            }
+        },
         "models.FlujoLocal": {
             "type": "object",
             "properties": {
@@ -22765,6 +23481,70 @@ const docTemplate = `{
                 }
             }
         },
+        "models.Hallazgo": {
+            "type": "object",
+            "properties": {
+                "texto": {
+                    "description": "La frase.",
+                    "type": "string",
+                    "example": "Los ingresos subieron 23,4 % frente al día anterior."
+                },
+                "tipo": {
+                    "description": "positivo, negativo, alerta o info.",
+                    "type": "string",
+                    "enum": [
+                        "positivo",
+                        "negativo",
+                        "alerta",
+                        "info"
+                    ],
+                    "example": "positivo"
+                }
+            }
+        },
+        "models.IndicadorPeriodo": {
+            "type": "object",
+            "properties": {
+                "clave": {
+                    "description": "Clave estable del indicador (ingresos_total, utilidad_neta, produccion_personal...).",
+                    "type": "string",
+                    "example": "ingresos_total"
+                },
+                "comparaciones": {
+                    "description": "Valor en cada periodo comparado, en el mismo orden que ReportePeriodico.Comparaciones.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.ValorComparado"
+                    }
+                },
+                "mayor_es_mejor": {
+                    "description": "true si subir es bueno (ingresos); false si subir es malo (egresos, cancelaciones).",
+                    "type": "boolean",
+                    "example": true
+                },
+                "nombre": {
+                    "description": "Nombre legible.",
+                    "type": "string",
+                    "example": "Ingresos totales"
+                },
+                "unidad": {
+                    "description": "Unidad: moneda, cantidad, decimal o porcentaje.",
+                    "type": "string",
+                    "enum": [
+                        "moneda",
+                        "cantidad",
+                        "decimal",
+                        "porcentaje"
+                    ],
+                    "example": "moneda"
+                },
+                "valor": {
+                    "description": "Valor del periodo.",
+                    "type": "number",
+                    "example": 1850.5
+                }
+            }
+        },
         "models.InventarioItem": {
             "type": "object",
             "properties": {
@@ -22836,6 +23616,31 @@ const docTemplate = `{
                 "unidad_medida": {
                     "type": "string",
                     "example": "ML"
+                }
+            }
+        },
+        "models.InventarioPeriodo": {
+            "type": "object",
+            "properties": {
+                "costo_insumos": {
+                    "description": "Costo de los insumos consumidos en el periodo (servicios y ventas, netos de reversiones).",
+                    "type": "number",
+                    "example": 210
+                },
+                "costo_insumos_pct_ingresos": {
+                    "description": "Costo de insumos como porcentaje de los ingresos; null si no hubo ingresos.",
+                    "type": "number",
+                    "example": 11.3
+                },
+                "items_bajo_stock": {
+                    "description": "Items en o bajo su stock minimo hoy.",
+                    "type": "integer",
+                    "example": 3
+                },
+                "valor_stock": {
+                    "description": "Valor del stock de hoy (a costo de referencia).",
+                    "type": "number",
+                    "example": 15230.75
                 }
             }
         },
@@ -22988,6 +23793,59 @@ const docTemplate = `{
                 }
             }
         },
+        "models.LineaResultado": {
+            "type": "object",
+            "properties": {
+                "clave": {
+                    "description": "Clave estable del indicador (ingresos_total, utilidad_neta, produccion_personal...).",
+                    "type": "string",
+                    "example": "ingresos_total"
+                },
+                "comparaciones": {
+                    "description": "Valor en cada periodo comparado, en el mismo orden que ReportePeriodico.Comparaciones.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.ValorComparado"
+                    }
+                },
+                "mayor_es_mejor": {
+                    "description": "true si subir es bueno (ingresos); false si subir es malo (egresos, cancelaciones).",
+                    "type": "boolean",
+                    "example": true
+                },
+                "nivel": {
+                    "description": "0 = detalle, 1 = subtotal, 2 = resultado.",
+                    "type": "integer",
+                    "example": 1
+                },
+                "nombre": {
+                    "description": "Nombre legible.",
+                    "type": "string",
+                    "example": "Ingresos totales"
+                },
+                "pct_ingresos": {
+                    "description": "Valor como porcentaje de los ingresos totales del periodo; null si no hubo ingresos.",
+                    "type": "number",
+                    "example": 42.1
+                },
+                "unidad": {
+                    "description": "Unidad: moneda, cantidad, decimal o porcentaje.",
+                    "type": "string",
+                    "enum": [
+                        "moneda",
+                        "cantidad",
+                        "decimal",
+                        "porcentaje"
+                    ],
+                    "example": "moneda"
+                },
+                "valor": {
+                    "description": "Valor del periodo.",
+                    "type": "number",
+                    "example": 1850.5
+                }
+            }
+        },
         "models.LocalConEspacios": {
             "type": "object",
             "properties": {
@@ -23063,6 +23921,28 @@ const docTemplate = `{
                 }
             }
         },
+        "models.LocalPeriodo": {
+            "type": "object",
+            "properties": {
+                "indicadores": {
+                    "description": "Indicadores del local con sus comparaciones.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.IndicadorPeriodo"
+                    }
+                },
+                "local": {
+                    "description": "Nombre del local.",
+                    "type": "string",
+                    "example": "SAN MARTIN"
+                },
+                "participacion_ingresos_pct": {
+                    "description": "Parte de los ingresos de todos los locales.",
+                    "type": "number",
+                    "example": 58.3
+                }
+            }
+        },
         "models.LocalReservas": {
             "type": "object",
             "properties": {
@@ -23074,6 +23954,95 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/models.Semana"
+                    }
+                }
+            }
+        },
+        "models.MesEnCurso": {
+            "type": "object",
+            "properties": {
+                "corte": {
+                    "description": "Ultimo dia incluido (YYYY-MM-DD).",
+                    "type": "string",
+                    "example": "2026-11-29"
+                },
+                "dias_del_mes": {
+                    "description": "Dias del mes.",
+                    "type": "integer",
+                    "example": 30
+                },
+                "dias_transcurridos": {
+                    "description": "Dias del mes transcurridos hasta el corte.",
+                    "type": "integer",
+                    "example": 29
+                },
+                "egresos": {
+                    "description": "Egresos pagados del mes hasta el corte.",
+                    "type": "number",
+                    "example": 30000
+                },
+                "ingresos": {
+                    "description": "Ingresos del mes hasta el corte.",
+                    "type": "number",
+                    "example": 45000
+                },
+                "mes": {
+                    "description": "Mes (YYYY-MM).",
+                    "type": "string",
+                    "example": "2026-11"
+                },
+                "mes_anterior_al_corte": {
+                    "description": "Ingresos del mes anterior hasta el mismo dia.",
+                    "type": "number",
+                    "example": 40000
+                },
+                "mes_anterior_ingresos": {
+                    "description": "Ingresos del mes anterior completo.",
+                    "type": "number",
+                    "example": 42000
+                },
+                "promedio_diario": {
+                    "description": "Ingreso promedio por dia transcurrido.",
+                    "type": "number",
+                    "example": 1551.72
+                },
+                "proyeccion_ingresos": {
+                    "description": "Ingresos del mes si se mantiene el promedio diario.",
+                    "type": "number",
+                    "example": 46551.72
+                },
+                "proyeccion_vs_mes_anterior_pct": {
+                    "description": "Variacion de la proyeccion contra el mes anterior completo; null si fue 0.",
+                    "type": "number",
+                    "example": 10.8
+                },
+                "utilidad": {
+                    "description": "Ingresos menos egresos hasta el corte.",
+                    "type": "number",
+                    "example": 15000
+                },
+                "variacion_al_corte_pct": {
+                    "description": "Variacion contra el mes anterior al mismo dia; null si fue 0.",
+                    "type": "number",
+                    "example": 12.5
+                }
+            }
+        },
+        "models.MezclaIngresos": {
+            "type": "object",
+            "properties": {
+                "por_linea": {
+                    "description": "Por linea de negocio: servicios, paquetes, productos, cobros de cuenta, otros.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.Participacion"
+                    }
+                },
+                "por_metodo": {
+                    "description": "Por metodo de pago.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.Participacion"
                     }
                 }
             }
@@ -23555,6 +24524,181 @@ const docTemplate = `{
                 }
             }
         },
+        "models.Participacion": {
+            "type": "object",
+            "properties": {
+                "anterior": {
+                    "description": "Monto en la comparacion principal.",
+                    "type": "number",
+                    "example": 1000
+                },
+                "cantidad": {
+                    "description": "Cantidad (pagos, unidades) en el periodo.",
+                    "type": "integer",
+                    "example": 12
+                },
+                "clave": {
+                    "description": "Clave estable.",
+                    "type": "string",
+                    "example": "servicios"
+                },
+                "nombre": {
+                    "description": "Nombre legible.",
+                    "type": "string",
+                    "example": "Servicios"
+                },
+                "participacion_pct": {
+                    "description": "Parte del total del periodo.",
+                    "type": "number",
+                    "example": 64.8
+                },
+                "valor": {
+                    "description": "Monto del periodo.",
+                    "type": "number",
+                    "example": 1200
+                },
+                "variacion_pct": {
+                    "description": "Variacion porcentual; null si antes fue 0.",
+                    "type": "number",
+                    "example": 20
+                }
+            }
+        },
+        "models.PeriodoComparado": {
+            "type": "object",
+            "properties": {
+                "clave": {
+                    "description": "Clave estable: anterior, semana_pasada o anio_pasado.",
+                    "type": "string",
+                    "example": "anterior"
+                },
+                "desde": {
+                    "description": "Primer dia (YYYY-MM-DD).",
+                    "type": "string",
+                    "example": "2026-11-28"
+                },
+                "etiqueta": {
+                    "description": "Nombre legible.",
+                    "type": "string",
+                    "example": "Día anterior (sáb 28/11)"
+                },
+                "hasta": {
+                    "description": "Ultimo dia (YYYY-MM-DD).",
+                    "type": "string",
+                    "example": "2026-11-28"
+                }
+            }
+        },
+        "models.PersonaPeriodo": {
+            "type": "object",
+            "properties": {
+                "atenciones": {
+                    "description": "Atenciones del periodo.",
+                    "type": "integer",
+                    "example": 38
+                },
+                "atenciones_anterior": {
+                    "description": "Atenciones en la comparacion principal.",
+                    "type": "integer",
+                    "example": 31
+                },
+                "atenciones_por_dia": {
+                    "description": "Atenciones por dia trabajado.",
+                    "type": "number",
+                    "example": 1.9
+                },
+                "cargo": {
+                    "description": "Cargo en RRHH.",
+                    "type": "string",
+                    "example": "Masajista"
+                },
+                "clave": {
+                    "description": "Clave estable de la persona: e\u003cid\u003e si esta en RRHH, n\u003cnombre\u003e si no.",
+                    "type": "string",
+                    "example": "e4"
+                },
+                "clientes_distintos": {
+                    "description": "Clientes distintos atendidos.",
+                    "type": "integer",
+                    "example": 27
+                },
+                "costo_laboral": {
+                    "description": "Costo laboral del periodo; null si no esta en RRHH.",
+                    "type": "number",
+                    "example": 2400
+                },
+                "dias_trabajados": {
+                    "description": "Dias con al menos una atencion.",
+                    "type": "integer",
+                    "example": 20
+                },
+                "locales": {
+                    "description": "Locales donde atendio.",
+                    "type": "string",
+                    "example": "SAN MARTIN"
+                },
+                "minutos_atendidos": {
+                    "description": "Minutos atendidos.",
+                    "type": "integer",
+                    "example": 2280
+                },
+                "nombre": {
+                    "description": "Nombre.",
+                    "type": "string",
+                    "example": "Maria Rojas"
+                },
+                "participacion_pct": {
+                    "description": "Parte de la produccion del equipo.",
+                    "type": "number",
+                    "example": 30.6
+                },
+                "posicion": {
+                    "description": "Puesto en el ranking por produccion.",
+                    "type": "integer",
+                    "example": 1
+                },
+                "produccion": {
+                    "description": "Valor de los servicios que atendio.",
+                    "type": "number",
+                    "example": 7600
+                },
+                "produccion_anterior": {
+                    "description": "Produccion en la comparacion principal.",
+                    "type": "number",
+                    "example": 6200
+                },
+                "produccion_por_atencion": {
+                    "description": "Produccion por atencion.",
+                    "type": "number",
+                    "example": 200
+                },
+                "produccion_sobre_costo": {
+                    "description": "Produccion / costo laboral; null si no hay costo.",
+                    "type": "number",
+                    "example": 3.2
+                },
+                "servicio_top": {
+                    "description": "Servicio que mas atendio.",
+                    "type": "string",
+                    "example": "Masaje reductor"
+                },
+                "servicio_top_cantidad": {
+                    "description": "Veces que atendio ese servicio.",
+                    "type": "integer",
+                    "example": 14
+                },
+                "variacion_atenciones_pct": {
+                    "description": "Variacion de atenciones; null si antes fue 0.",
+                    "type": "number",
+                    "example": 22.6
+                },
+                "variacion_produccion_pct": {
+                    "description": "Variacion de la produccion; null si antes fue 0.",
+                    "type": "number",
+                    "example": 22.6
+                }
+            }
+        },
         "models.PersonalAtenciones": {
             "type": "object",
             "properties": {
@@ -23672,6 +24816,58 @@ const docTemplate = `{
                     "description": "Cambio contra el periodo anterior en %; null si antes no atendio",
                     "type": "number",
                     "example": 22.6
+                }
+            }
+        },
+        "models.PersonalLocal": {
+            "type": "object",
+            "properties": {
+                "local": {
+                    "description": "Nombre del local.",
+                    "type": "string",
+                    "example": "SAN MARTIN"
+                },
+                "ranking": {
+                    "description": "Cada persona en ese local.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.PersonaPeriodo"
+                    }
+                },
+                "resumen": {
+                    "description": "Totales del local.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.ResumenPersonal"
+                        }
+                    ]
+                }
+            }
+        },
+        "models.PersonalPeriodo": {
+            "type": "object",
+            "properties": {
+                "locales": {
+                    "description": "El mismo analisis por local.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.PersonalLocal"
+                    }
+                },
+                "ranking": {
+                    "description": "Cada persona, de la que mas produjo a la que menos.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.PersonaPeriodo"
+                    }
+                },
+                "resumen": {
+                    "description": "Todo el equipo.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.ResumenPersonal"
+                        }
+                    ]
                 }
             }
         },
@@ -24244,6 +25440,41 @@ const docTemplate = `{
                 }
             }
         },
+        "models.PuntoEquilibrio": {
+            "type": "object",
+            "properties": {
+                "alcanzado_pct": {
+                    "description": "Ingresos del mes / ingresos de equilibrio.",
+                    "type": "number",
+                    "example": 184.9
+                },
+                "egresos_fijos": {
+                    "description": "Egresos fijos pagados del mes.",
+                    "type": "number",
+                    "example": 20000
+                },
+                "egresos_variables": {
+                    "description": "Egresos variables pagados del mes.",
+                    "type": "number",
+                    "example": 8000
+                },
+                "holgura": {
+                    "description": "Ingresos del mes menos ingresos de equilibrio (positivo = por encima).",
+                    "type": "number",
+                    "example": 20669.1
+                },
+                "ingresos_equilibrio": {
+                    "description": "Egresos fijos / margen de contribucion; null si el margen de contribucion no es positivo.",
+                    "type": "number",
+                    "example": 24330.9
+                },
+                "margen_contribucion_pct": {
+                    "description": "(Ingresos - egresos variables) / ingresos.",
+                    "type": "number",
+                    "example": 82.2
+                }
+            }
+        },
         "models.PuntoSerieFinanciera": {
             "type": "object",
             "properties": {
@@ -24635,6 +25866,168 @@ const docTemplate = `{
                 "valor_stock": {
                     "type": "number",
                     "example": 5400
+                }
+            }
+        },
+        "models.ReportePeriodico": {
+            "type": "object",
+            "properties": {
+                "clientes": {
+                    "description": "Indicadores agregados de clientes (sin nombres).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.ClientesPeriodo"
+                        }
+                    ]
+                },
+                "comparaciones": {
+                    "description": "Periodos contra los que se compara; el primero es la comparacion principal.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.PeriodoComparado"
+                    }
+                },
+                "desde": {
+                    "description": "Primer dia del periodo (YYYY-MM-DD).",
+                    "type": "string",
+                    "example": "2026-11-29"
+                },
+                "egresos": {
+                    "description": "Egresos pagados por categoria, comparados con la comparacion principal.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.CategoriaEgreso"
+                    }
+                },
+                "estado_resultados": {
+                    "description": "Estado de resultados del periodo, linea por linea, con sus comparaciones.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.LineaResultado"
+                    }
+                },
+                "generado_en": {
+                    "description": "Momento en que se genero, en la zona horaria del negocio (RFC 3339).",
+                    "type": "string",
+                    "example": "2026-11-29T22:00:05-04:00"
+                },
+                "hallazgos": {
+                    "description": "Lo mas importante del periodo, en frases cortas, de lo mas relevante a lo menos.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.Hallazgo"
+                    }
+                },
+                "hasta": {
+                    "description": "Ultimo dia del periodo (YYYY-MM-DD).",
+                    "type": "string",
+                    "example": "2026-11-29"
+                },
+                "indicadores": {
+                    "description": "Indicadores clave (tablero ejecutivo) con sus comparaciones.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.IndicadorPeriodo"
+                    }
+                },
+                "ingresos": {
+                    "description": "De donde vienen los ingresos: por linea de negocio y por metodo de pago.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.MezclaIngresos"
+                        }
+                    ]
+                },
+                "inventario": {
+                    "description": "Inventario de hoy y costo de los insumos consumidos en el periodo.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.InventarioPeriodo"
+                        }
+                    ]
+                },
+                "locales": {
+                    "description": "Resultados por local con sus comparaciones.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.LocalPeriodo"
+                    }
+                },
+                "mes_en_curso": {
+                    "description": "Mes en curso hasta la fecha y proyeccion al cierre (solo diario y semanal).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.MesEnCurso"
+                        }
+                    ]
+                },
+                "moneda": {
+                    "description": "Moneda de todos los montos.",
+                    "type": "string",
+                    "example": "Bs"
+                },
+                "notas": {
+                    "description": "Como se calcula cada numero.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "personal": {
+                    "description": "Rendimiento del personal, en general y por local.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.PersonalPeriodo"
+                        }
+                    ]
+                },
+                "punto_equilibrio": {
+                    "description": "Punto de equilibrio del mes (solo mensual).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.PuntoEquilibrio"
+                        }
+                    ]
+                },
+                "servicios": {
+                    "description": "Servicios realizados (atenciones registradas), del que mas produjo al que menos.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.ServicioPeriodo"
+                    }
+                },
+                "tendencia": {
+                    "description": "Evolucion: ultimos 7 dias (diario), semanas del mes (semanal) o ultimos 6 meses (mensual).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/models.TendenciaPeriodo"
+                        }
+                    ]
+                },
+                "tipo": {
+                    "description": "Tipo del reporte: diario, semanal o mensual.",
+                    "type": "string",
+                    "enum": [
+                        "diario",
+                        "semanal",
+                        "mensual"
+                    ],
+                    "example": "diario"
+                },
+                "titulo": {
+                    "description": "Titulo legible del reporte.",
+                    "type": "string",
+                    "example": "Reporte diario del domingo 29 de noviembre de 2026"
+                },
+                "version": {
+                    "description": "Version del formato del JSON; sube si cambia alguna clave.",
+                    "type": "integer",
+                    "example": 2
+                },
+                "zona_horaria": {
+                    "description": "Zona horaria del negocio: los cobros se asignan al dia de esta zona.",
+                    "type": "string",
+                    "example": "America/La_Paz"
                 }
             }
         },
@@ -25034,6 +26427,76 @@ const docTemplate = `{
                 }
             }
         },
+        "models.ResumenPersonal": {
+            "type": "object",
+            "properties": {
+                "atenciones": {
+                    "description": "Atenciones registradas.",
+                    "type": "integer",
+                    "example": 124
+                },
+                "atenciones_anterior": {
+                    "description": "Atenciones en la comparacion principal.",
+                    "type": "integer",
+                    "example": 110
+                },
+                "atenciones_por_persona": {
+                    "description": "Atenciones por persona.",
+                    "type": "number",
+                    "example": 20.7
+                },
+                "atenciones_sin_valor": {
+                    "description": "Atenciones cuyo servicio no tiene precio: no suman produccion.",
+                    "type": "integer",
+                    "example": 3
+                },
+                "costo_laboral": {
+                    "description": "Costo laboral del periodo de las personas registradas en RRHH (planilla o sueldo prorrateado).",
+                    "type": "number",
+                    "example": 8000
+                },
+                "minutos_atendidos": {
+                    "description": "Minutos atendidos (con hora de inicio y fin).",
+                    "type": "integer",
+                    "example": 7440
+                },
+                "personas": {
+                    "description": "Personas que atendieron.",
+                    "type": "integer",
+                    "example": 6
+                },
+                "produccion": {
+                    "description": "Valor de los servicios atendidos (precio de la reserva, del paquete por sesion o de catalogo).",
+                    "type": "number",
+                    "example": 24800
+                },
+                "produccion_anterior": {
+                    "description": "Produccion en la comparacion principal.",
+                    "type": "number",
+                    "example": 22000
+                },
+                "produccion_por_atencion": {
+                    "description": "Produccion por atencion.",
+                    "type": "number",
+                    "example": 200
+                },
+                "produccion_sobre_costo": {
+                    "description": "Produccion de esas personas dividida por su costo laboral; null si no hay costo.",
+                    "type": "number",
+                    "example": 3.1
+                },
+                "variacion_atenciones_pct": {
+                    "description": "Variacion de atenciones; null si antes fue 0.",
+                    "type": "number",
+                    "example": 12.7
+                },
+                "variacion_produccion_pct": {
+                    "description": "Variacion de la produccion; null si antes fue 0.",
+                    "type": "number",
+                    "example": 12.7
+                }
+            }
+        },
         "models.SeguimientoItem": {
             "type": "object",
             "properties": {
@@ -25221,6 +26684,51 @@ const docTemplate = `{
                 "visible_paciente_nuevo": {
                     "type": "boolean",
                     "example": true
+                }
+            }
+        },
+        "models.ServicioPeriodo": {
+            "type": "object",
+            "properties": {
+                "atenciones": {
+                    "description": "Veces que se realizo.",
+                    "type": "integer",
+                    "example": 9
+                },
+                "atenciones_anterior": {
+                    "description": "Veces en la comparacion principal.",
+                    "type": "integer",
+                    "example": 7
+                },
+                "participacion_pct": {
+                    "description": "Parte de la produccion total.",
+                    "type": "number",
+                    "example": 18.4
+                },
+                "personas": {
+                    "description": "Personas distintas que lo realizaron.",
+                    "type": "integer",
+                    "example": 3
+                },
+                "produccion": {
+                    "description": "Valor de las atenciones de ese servicio.",
+                    "type": "number",
+                    "example": 1800
+                },
+                "servicio": {
+                    "description": "Nombre del servicio.",
+                    "type": "string",
+                    "example": "Masaje reductor"
+                },
+                "top_nombre": {
+                    "description": "Quien lo realizo mas veces.",
+                    "type": "string",
+                    "example": "Maria Rojas"
+                },
+                "variacion_pct": {
+                    "description": "Variacion; null si antes fue 0.",
+                    "type": "number",
+                    "example": 28.6
                 }
             }
         },
@@ -25498,6 +27006,23 @@ const docTemplate = `{
                 }
             }
         },
+        "models.TendenciaPeriodo": {
+            "type": "object",
+            "properties": {
+                "filas": {
+                    "description": "Filas de la mas antigua a la mas reciente.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.FilaTendencia"
+                    }
+                },
+                "titulo": {
+                    "description": "Que muestra la tendencia.",
+                    "type": "string",
+                    "example": "Últimos 7 días"
+                }
+            }
+        },
         "models.TipoBono": {
             "type": "object",
             "properties": {
@@ -25587,6 +27112,31 @@ const docTemplate = `{
                 }
             }
         },
+        "models.ValorComparado": {
+            "type": "object",
+            "properties": {
+                "clave": {
+                    "description": "Clave del periodo comparado.",
+                    "type": "string",
+                    "example": "anterior"
+                },
+                "diferencia": {
+                    "description": "Valor actual menos este valor (en puntos si la unidad es porcentaje).",
+                    "type": "number",
+                    "example": 350.5
+                },
+                "valor": {
+                    "description": "Valor en ese periodo.",
+                    "type": "number",
+                    "example": 1500
+                },
+                "variacion_pct": {
+                    "description": "Variacion porcentual; null si el valor comparado es 0 o la unidad es porcentaje.",
+                    "type": "number",
+                    "example": 23.4
+                }
+            }
+        },
         "pagination.Metadata": {
             "type": "object",
             "properties": {
@@ -25622,6 +27172,36 @@ const docTemplate = `{
                 },
                 "plan": {
                     "$ref": "#/definitions/cuenta.PlanCobro"
+                }
+            }
+        },
+        "services.EstadoReportes": {
+            "type": "object",
+            "properties": {
+                "correo_configurado": {
+                    "description": "Si hay cuenta de correo configurada.",
+                    "type": "boolean",
+                    "example": true
+                },
+                "destinatarios": {
+                    "description": "A quien se envian.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "atrevidafit.21@gmail.com"
+                    ]
+                },
+                "habilitado": {
+                    "description": "Si el envio automatico nocturno esta activo.",
+                    "type": "boolean",
+                    "example": true
+                },
+                "hora": {
+                    "description": "Hora de envio en la zona del negocio.",
+                    "type": "string",
+                    "example": "22:00"
                 }
             }
         },
@@ -25895,6 +27475,48 @@ const docTemplate = `{
                 "tipo": {
                     "type": "string",
                     "example": "M"
+                }
+            }
+        },
+        "services.ResultadoEnvio": {
+            "type": "object",
+            "properties": {
+                "desde": {
+                    "description": "Primer dia del periodo (YYYY-MM-DD).",
+                    "type": "string",
+                    "example": "2026-11-29"
+                },
+                "detalle": {
+                    "description": "Detalle del error o del motivo por el que se omitio.",
+                    "type": "string",
+                    "example": "ya se envio"
+                },
+                "envio_id": {
+                    "description": "ID del registro en el historial; 0 si se omitio.",
+                    "type": "integer",
+                    "example": 12
+                },
+                "estado": {
+                    "description": "ENVIADO; OMITIDO (ya se habia enviado); ERROR; EN_CURSO (otro proceso lo esta enviando) o PENDIENTE (no alcanzo\nel tiempo de la invocacion). Los tres ultimos se reintentan.",
+                    "type": "string",
+                    "enum": [
+                        "ENVIADO",
+                        "OMITIDO",
+                        "ERROR",
+                        "EN_CURSO",
+                        "PENDIENTE"
+                    ],
+                    "example": "ENVIADO"
+                },
+                "hasta": {
+                    "description": "Ultimo dia del periodo (YYYY-MM-DD).",
+                    "type": "string",
+                    "example": "2026-11-29"
+                },
+                "tipo": {
+                    "description": "Tipo del reporte: diario, semanal o mensual.",
+                    "type": "string",
+                    "example": "diario"
                 }
             }
         },

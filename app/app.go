@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"log"
+	"time"
 
 	"atrevida-agenda-api/config"
 	"atrevida-agenda-api/db"
@@ -22,14 +23,26 @@ const (
 	Version = "v0.1"
 )
 
+// Jobs son los procesos que un disparador externo (EventBridge Scheduler) invoca directo, sin pasar por HTTP.
+type Jobs struct {
+	// Reportes envia los reportes periodicos de las 22:00.
+	Reportes *services.ReportesEnvioService
+}
+
 // Build initializes config, dependencies, handlers and the HTTP router.
 func Build() (*gin.Engine, error) {
+	router, _, err := BuildConJobs()
+	return router, err
+}
+
+// BuildConJobs es Build mas los jobs que el Lambda atiende como eventos directos.
+func BuildConJobs() (*gin.Engine, *Jobs, error) {
 	config.Load()
 	configureSwagger()
 
 	pgDB, err := db.Connect(config.App)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	authRepo := pgsqlrepo.NewAuthRepo(pgDB)
@@ -135,12 +148,33 @@ func Build() (*gin.Engine, error) {
 	h.Finanzas = finanzasService
 	h.GastosFijos = gastosFijosService
 	h.ReporteFinanciero = reporteFinancieroService
-	h.ReporteClientes = services.NewReporteClientesService(pgsqlrepo.NewReporteClientesRepo(pgDB), configuracionService)
+	reporteClientesService := services.NewReporteClientesService(pgsqlrepo.NewReporteClientesRepo(pgDB), configuracionService)
+	h.ReporteClientes = reporteClientesService
+
+	// Reportes periodicos en PDF y JSON por correo (job de las 22:00 y panel).
+	// Lee todo en una transaccion; antes pone al dia gastos fijos y planillas vencidas, como el reporte del panel.
+	reportesPeriodicos := services.NewReportesPeriodicosService(pgsqlrepo.NewReportesDatosRepo(pgDB), configuracionService)
+	reportesPeriodicos.PonerAlDia = []func() (int, error){gastosFijosService.GenerarHoy, rrhhService.GenerarHoy}
+	reportesEnvio := services.NewReportesEnvioService(reportesPeriodicos, pgsqlrepo.NewReportesEnviadosRepo(pgDB))
+	reportesEnvio.Correo = &services.SMTPCorreo{Config: services.ConfigCorreo{
+		Host: config.App.Correo.Host, Puerto: config.App.Correo.Port, Usuario: config.App.Correo.User,
+		Clave: config.App.Correo.Password, Remitente: config.App.Correo.From,
+	}}
+	reportesEnvio.Destinatarios = config.App.Reportes.Destino
+	reportesEnvio.Habilitado = config.App.Reportes.Habilitado
+	reportesEnvio.Ubicacion = func() *time.Location {
+		cfg, err := configuracionService.Snapshot()
+		if err != nil {
+			return time.FixedZone("America/La_Paz", -4*3600)
+		}
+		return cfg.Ubicacion()
+	}
+	h.ReportesEnvio = reportesEnvio
 	h.RRHH = rrhhService
 	h.Atenciones = atencionesService
 	h.JobSecret = config.App.Jobs.Secret
 
-	return router.Setup(h), nil
+	return router.Setup(h), &Jobs{Reportes: reportesEnvio}, nil
 }
 
 func configureSwagger() {

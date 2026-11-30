@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	// Zonas horarias incluidas en el binario: el Lambda no siempre trae /usr/share/zoneinfo y los reportes usan
+	// America/La_Paz.
+	_ "time/tzdata"
 
 	"atrevida-agenda-api/app"
 
@@ -20,7 +23,7 @@ import (
 // @BasePath /
 // @schemes http https
 func main() {
-	routerAtrevida, err := app.Build()
+	routerAtrevida, jobs, err := app.BuildConJobs()
 	if err != nil {
 		panic(err)
 	}
@@ -32,6 +35,11 @@ func main() {
 		adapterV2 := ginadapter.NewV2(routerAtrevida)
 
 		lambda.Start(func(ctx context.Context, payload json.RawMessage) (any, error) {
+			// Evento directo de EventBridge Scheduler ({"job":"reportes",...}); todo lo demas es HTTP.
+			if resultado, esJob, err := app.EjecutarEventoJob(ctx, jobs, payload); esJob {
+				return resultado, err
+			}
+
 			var eventVersion struct {
 				Version string `json:"version"`
 			}
