@@ -343,19 +343,19 @@ type marcarNotificacionesReservasLeidasRequest struct {
 }
 
 type reservaResumenSemanaResponse struct {
-	// Total de reservas en la semana (lunes a la fecha consultada), por atender (AGENDADO) y ya atendidas (COMPLETADO); no cuenta canceladas, rechazadas ni pendientes de confirmar
+	// Total de reservas de la semana completa (lunes a sabado, incluidos los dias posteriores a la fecha consultada), por atender (AGENDADO) y ya atendidas (COMPLETADO); no cuenta canceladas, rechazadas ni pendientes de confirmar
 	TotalReservas int `json:"total_reservas" example:"45"`
-	// Reservas del dia lunes (incluido si la fecha es lunes o posterior)
+	// Reservas del dia lunes
 	Lunes *int `json:"lunes,omitempty" example:"8"`
-	// Reservas del dia martes (incluido si la fecha es martes o posterior)
+	// Reservas del dia martes
 	Martes *int `json:"martes,omitempty" example:"10"`
-	// Reservas del dia miercoles (incluido si la fecha es miercoles o posterior)
+	// Reservas del dia miercoles
 	Miercoles *int `json:"miercoles,omitempty" example:"12"`
-	// Reservas del dia jueves (incluido si la fecha es jueves o posterior)
+	// Reservas del dia jueves
 	Jueves *int `json:"jueves,omitempty" example:"5"`
-	// Reservas del dia viernes (incluido si la fecha es viernes o posterior)
+	// Reservas del dia viernes
 	Viernes *int `json:"viernes,omitempty" example:"7"`
-	// Reservas del dia sabado (incluido si la fecha es sabado o posterior)
+	// Reservas del dia sabado
 	Sabado *int `json:"sabado,omitempty" example:"3"`
 }
 
@@ -393,7 +393,7 @@ type reservaResumenResponse struct {
 	CancelacionesHoy int `json:"cancelaciones_hoy" example:"6"`
 	// Ingresos de pagos activos y PAGADOS desde el lunes hasta la fecha consultada. Solo lo recibe admin_sys; para el resto no viene.
 	IngresosSemana *float64 `json:"ingresos_semana,omitempty" example:"8450.75"`
-	// Resumen por dia de la semana desde el lunes hasta la fecha consultada
+	// Reservas por dia de la semana completa (lunes a sabado)
 	Semana reservaResumenSemanaResponse `json:"semana"`
 	// Desglose de ingresos por dia desde el lunes hasta la fecha consultada. Solo lo recibe admin_sys; para el resto no viene.
 	Ingresos *reservaResumenIngresosSemanaResponse `json:"ingresos,omitempty"`
@@ -427,7 +427,7 @@ func normalizarTelefono(raw string) (string, error) {
 
 // GetReservasResumenPG godoc
 // @Summary Obtener resumen numerico de reservas
-// @Description Devuelve resumen de reservas del dia y pagos del periodo. Requiere token Bearer. Los usuarios con local asignado solo consultan su local desde el token; si el token no tiene local, puede filtrar por el query local o consultar todos si no lo envia. Param: fecha YYYY-MM-DD (requerido, query). Si fecha es domingo, los indicadores diarios se devuelven en cero porque no hay atencion; el resumen semanal se calcula de lunes a sabado anterior. Los pagos consideran registros activos con estado PAGADO en la tabla pagos, usando el mismo filtro de local y rango lunes-fecha. Los campos de ingresos (ingresos_hoy, ingresos_semana, ingresos) solo se devuelven a admin_sys; para cualquier otro rol no vienen. Las reservas del dia y de la semana cuentan las que se atienden: por atender (AGENDADO) y ya atendidas (COMPLETADO); una reserva completada sigue contando en su dia. Response: reservas_dia (int, AGENDADO + COMPLETADO del dia), reservas_agendadas_dia (int, por atender), servicios_completados_dia (int, ya atendidas), reservas_canceladas_dia (int, reservas CANCELADO con fecha del dia), ingresos_hoy (number), cobros_hoy (int, pagos PAGADOS del dia), cancelaciones_hoy (int, obsoleto: misma cifra que cobros_hoy), ingresos_semana (number), semana (reservaResumenSemanaResponse con: total_reservas int, lunes..sabado int opcionales segun el dia efectivo), ingresos (reservaResumenIngresosSemanaResponse con: total_ingresos number, lunes..sabado number opcionales segun el dia efectivo).
+// @Description Devuelve resumen de reservas del dia y pagos del periodo. Requiere token Bearer. Los usuarios con local asignado solo consultan su local desde el token; si el token no tiene local, puede filtrar por el query local o consultar todos si no lo envia. Param: fecha YYYY-MM-DD (requerido, query). Si fecha es domingo, los indicadores diarios se devuelven en cero porque no hay atencion; el resumen semanal de reservas se calcula de lunes a sabado anterior. El conteo semanal de reservas cubre la semana completa (lunes a sabado), incluidos los dias posteriores a fecha. Los pagos consideran registros activos con estado PAGADO en la tabla pagos, usando el mismo filtro de local y rango lunes-fecha. Los campos de ingresos (ingresos_hoy, ingresos_semana, ingresos) solo se devuelven a admin_sys; para cualquier otro rol no vienen. Las reservas del dia y de la semana cuentan las que se atienden: por atender (AGENDADO) y ya atendidas (COMPLETADO); una reserva completada sigue contando en su dia. Response: reservas_dia (int, AGENDADO + COMPLETADO del dia), reservas_agendadas_dia (int, por atender), servicios_completados_dia (int, ya atendidas), reservas_canceladas_dia (int, reservas CANCELADO con fecha del dia), ingresos_hoy (number), cobros_hoy (int, pagos PAGADOS del dia), cancelaciones_hoy (int, obsoleto: misma cifra que cobros_hoy), ingresos_semana (number), semana (reservaResumenSemanaResponse con: total_reservas int y lunes..sabado int, siempre los seis dias), ingresos (reservaResumenIngresosSemanaResponse con: total_ingresos number, lunes..sabado number opcionales segun el dia efectivo).
 // @Tags Reservas BD
 // @Produce json
 // @Param Authorization header string true "Token Bearer" default(Bearer <token>)
@@ -489,7 +489,7 @@ func buildReservaResumenResponse(fecha time.Time, resumen services.ResumenReserv
 		ReservasCanceladasDia:   resumen.ReservasCanceladasDia,
 		CobrosHoy:               resumen.CobrosDia,
 		CancelacionesHoy:        resumen.CobrosDia,
-		Semana:                  buildReservaResumenSemanaResponse(fecha, resumen.Semana),
+		Semana:                  buildReservaResumenSemanaResponse(resumen.Semana),
 	}
 	if verIngresos {
 		ingresosHoy, ingresosSemana := resumen.IngresosDia, resumen.IngresosSemana
@@ -503,42 +503,18 @@ func queryLocalNombre(c *gin.Context) string {
 	return strings.TrimSpace(c.Query("local"))
 }
 
-func buildReservaResumenSemanaResponse(fecha time.Time, semana services.ResumenReservasSemana) reservaResumenSemanaResponse {
-	if fecha.Weekday() == time.Sunday {
-		fecha = fecha.AddDate(0, 0, -1)
-	}
-
-	resp := reservaResumenSemanaResponse{
+// buildReservaResumenSemanaResponse devuelve los seis dias de la semana: las reservas ya agendadas
+// para dias posteriores a la fecha consultada tambien cuentan.
+func buildReservaResumenSemanaResponse(semana services.ResumenReservasSemana) reservaResumenSemanaResponse {
+	return reservaResumenSemanaResponse{
 		TotalReservas: semana.TotalReservas,
 		Lunes:         intPtr(semana.Lunes),
+		Martes:        intPtr(semana.Martes),
+		Miercoles:     intPtr(semana.Miercoles),
+		Jueves:        intPtr(semana.Jueves),
+		Viernes:       intPtr(semana.Viernes),
+		Sabado:        intPtr(semana.Sabado),
 	}
-
-	switch fecha.Weekday() {
-	case time.Monday:
-		return resp
-	case time.Tuesday:
-		resp.Martes = intPtr(semana.Martes)
-	case time.Wednesday:
-		resp.Martes = intPtr(semana.Martes)
-		resp.Miercoles = intPtr(semana.Miercoles)
-	case time.Thursday:
-		resp.Martes = intPtr(semana.Martes)
-		resp.Miercoles = intPtr(semana.Miercoles)
-		resp.Jueves = intPtr(semana.Jueves)
-	case time.Friday:
-		resp.Martes = intPtr(semana.Martes)
-		resp.Miercoles = intPtr(semana.Miercoles)
-		resp.Jueves = intPtr(semana.Jueves)
-		resp.Viernes = intPtr(semana.Viernes)
-	case time.Saturday:
-		resp.Martes = intPtr(semana.Martes)
-		resp.Miercoles = intPtr(semana.Miercoles)
-		resp.Jueves = intPtr(semana.Jueves)
-		resp.Viernes = intPtr(semana.Viernes)
-		resp.Sabado = intPtr(semana.Sabado)
-	}
-
-	return resp
 }
 
 func intPtr(v int) *int {

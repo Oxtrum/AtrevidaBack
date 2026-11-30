@@ -11,9 +11,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func TestBuildReservaResumenSemanaResponseDomingoIncluyeSabado(t *testing.T) {
-	fechaDomingo := time.Date(2026, time.May, 24, 0, 0, 0, 0, time.UTC)
-	resp := buildReservaResumenSemanaResponse(fechaDomingo, services.ResumenReservasSemana{
+// Las reservas ya agendadas para dias futuros de la semana tambien se devuelven.
+func TestBuildReservaResumenSemanaResponseIncluyeLosSeisDias(t *testing.T) {
+	resp := buildReservaResumenSemanaResponse(services.ResumenReservasSemana{
 		TotalReservas: 21,
 		Lunes:         1,
 		Martes:        2,
@@ -23,8 +23,15 @@ func TestBuildReservaResumenSemanaResponseDomingoIncluyeSabado(t *testing.T) {
 		Sabado:        6,
 	})
 
-	if resp.Sabado == nil || *resp.Sabado != 6 {
-		t.Fatalf("Sabado = %v, want 6", resp.Sabado)
+	dias := map[string]*int{"lunes": resp.Lunes, "martes": resp.Martes, "miercoles": resp.Miercoles, "jueves": resp.Jueves, "viernes": resp.Viernes, "sabado": resp.Sabado}
+	want := map[string]int{"lunes": 1, "martes": 2, "miercoles": 3, "jueves": 4, "viernes": 5, "sabado": 6}
+	for dia, got := range dias {
+		if got == nil || *got != want[dia] {
+			t.Errorf("%s = %v, want %d", dia, got, want[dia])
+		}
+	}
+	if resp.TotalReservas != 21 {
+		t.Errorf("TotalReservas = %d, want 21", resp.TotalReservas)
 	}
 }
 

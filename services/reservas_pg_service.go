@@ -1005,12 +1005,15 @@ func (s *ReservasPGService) getResumenReservas(ctx context.Context, fecha time.T
 	}
 
 	lunes := inicioSemana(fechaSemanaHasta)
+	// Las reservas cuentan la semana completa (lunes a sabado), tambien los dias que aun no llegaron:
+	// ya hay citas agendadas a futuro. Los ingresos si terminan en la fecha consultada.
+	sabado := lunes.AddDate(0, 0, 5)
 	reservasSemana, err := s.repo.GetReservas(repository.FiltroReservasPG{
 		Context:     ctx,
 		LocalID:     localID,
 		LocalNombre: localNombre,
 		FechaDesde:  &lunes,
-		FechaHasta:  &fechaSemanaHasta,
+		FechaHasta:  &sabado,
 		SoloActivas: true,
 	})
 	if err != nil {

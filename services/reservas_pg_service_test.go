@@ -88,6 +88,29 @@ func TestGetResumenReservasCuentaAtendidasYCanceladas(t *testing.T) {
 	}
 }
 
+// La semana de reservas llega hasta el sabado aunque la fecha consultada sea lunes; los pagos siguen hasta la fecha.
+func TestGetResumenReservasSemanaCubreHastaSabado(t *testing.T) {
+	repo := &reservasResumenRepo{}
+	service := NewReservasPGService(repo, nil)
+	lunes := time.Date(2026, time.November, 30, 0, 0, 0, 0, time.UTC)
+
+	if _, err := service.GetResumenReservas(lunes, "", nil); err != nil {
+		t.Fatalf("GetResumenReservas() error = %v", err)
+	}
+	var rango *repository.FiltroReservasPG
+	for i := range repo.calls {
+		if repo.calls[i].Fecha == nil {
+			rango = &repo.calls[i]
+		}
+	}
+	if rango == nil {
+		t.Fatal("no hubo consulta de rango semanal")
+	}
+	assertDate(t, rango.FechaDesde, "2026-11-30", "inicio de semana")
+	assertDate(t, rango.FechaHasta, "2026-12-05", "fin de semana")
+	assertDateValue(t, repo.paymentCalls[0].FechaHasta, "2026-11-30", "fin pagos")
+}
+
 func (r *reservasResumenRepo) GetReservaByID(id int) (*models.ReservaPGCompleta, error) {
 	return r.reserva, nil
 }

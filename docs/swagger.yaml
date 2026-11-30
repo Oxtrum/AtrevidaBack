@@ -3444,7 +3444,7 @@ definitions:
       semana:
         allOf:
         - $ref: '#/definitions/handlers.reservaResumenSemanaResponse'
-        description: Resumen por dia de la semana desde el lunes hasta la fecha consultada
+        description: Reservas por dia de la semana completa (lunes a sabado)
       servicios_completados_dia:
         description: Reservas del dia consultado ya atendidas (estado COMPLETADO)
         example: 10
@@ -3453,34 +3453,34 @@ definitions:
   handlers.reservaResumenSemanaResponse:
     properties:
       jueves:
-        description: Reservas del dia jueves (incluido si la fecha es jueves o posterior)
+        description: Reservas del dia jueves
         example: 5
         type: integer
       lunes:
-        description: Reservas del dia lunes (incluido si la fecha es lunes o posterior)
+        description: Reservas del dia lunes
         example: 8
         type: integer
       martes:
-        description: Reservas del dia martes (incluido si la fecha es martes o posterior)
+        description: Reservas del dia martes
         example: 10
         type: integer
       miercoles:
-        description: Reservas del dia miercoles (incluido si la fecha es miercoles
-          o posterior)
+        description: Reservas del dia miercoles
         example: 12
         type: integer
       sabado:
-        description: Reservas del dia sabado (incluido si la fecha es sabado o posterior)
+        description: Reservas del dia sabado
         example: 3
         type: integer
       total_reservas:
-        description: Total de reservas en la semana (lunes a la fecha consultada),
-          por atender (AGENDADO) y ya atendidas (COMPLETADO); no cuenta canceladas,
-          rechazadas ni pendientes de confirmar
+        description: Total de reservas de la semana completa (lunes a sabado, incluidos
+          los dias posteriores a la fecha consultada), por atender (AGENDADO) y ya
+          atendidas (COMPLETADO); no cuenta canceladas, rechazadas ni pendientes de
+          confirmar
         example: 45
         type: integer
       viernes:
-        description: Reservas del dia viernes (incluido si la fecha es viernes o posterior)
+        description: Reservas del dia viernes
         example: 7
         type: integer
     type: object
@@ -17177,20 +17177,22 @@ paths:
         el token; si el token no tiene local, puede filtrar por el query local o consultar
         todos si no lo envia. Param: fecha YYYY-MM-DD (requerido, query). Si fecha
         es domingo, los indicadores diarios se devuelven en cero porque no hay atencion;
-        el resumen semanal se calcula de lunes a sabado anterior. Los pagos consideran
-        registros activos con estado PAGADO en la tabla pagos, usando el mismo filtro
-        de local y rango lunes-fecha. Los campos de ingresos (ingresos_hoy, ingresos_semana,
-        ingresos) solo se devuelven a admin_sys; para cualquier otro rol no vienen.
-        Las reservas del dia y de la semana cuentan las que se atienden: por atender
-        (AGENDADO) y ya atendidas (COMPLETADO); una reserva completada sigue contando
-        en su dia. Response: reservas_dia (int, AGENDADO + COMPLETADO del dia), reservas_agendadas_dia
-        (int, por atender), servicios_completados_dia (int, ya atendidas), reservas_canceladas_dia
-        (int, reservas CANCELADO con fecha del dia), ingresos_hoy (number), cobros_hoy
-        (int, pagos PAGADOS del dia), cancelaciones_hoy (int, obsoleto: misma cifra
-        que cobros_hoy), ingresos_semana (number), semana (reservaResumenSemanaResponse
-        con: total_reservas int, lunes..sabado int opcionales segun el dia efectivo),
-        ingresos (reservaResumenIngresosSemanaResponse con: total_ingresos number,
-        lunes..sabado number opcionales segun el dia efectivo).'
+        el resumen semanal de reservas se calcula de lunes a sabado anterior. El conteo
+        semanal de reservas cubre la semana completa (lunes a sabado), incluidos los
+        dias posteriores a fecha. Los pagos consideran registros activos con estado
+        PAGADO en la tabla pagos, usando el mismo filtro de local y rango lunes-fecha.
+        Los campos de ingresos (ingresos_hoy, ingresos_semana, ingresos) solo se devuelven
+        a admin_sys; para cualquier otro rol no vienen. Las reservas del dia y de
+        la semana cuentan las que se atienden: por atender (AGENDADO) y ya atendidas
+        (COMPLETADO); una reserva completada sigue contando en su dia. Response: reservas_dia
+        (int, AGENDADO + COMPLETADO del dia), reservas_agendadas_dia (int, por atender),
+        servicios_completados_dia (int, ya atendidas), reservas_canceladas_dia (int,
+        reservas CANCELADO con fecha del dia), ingresos_hoy (number), cobros_hoy (int,
+        pagos PAGADOS del dia), cancelaciones_hoy (int, obsoleto: misma cifra que
+        cobros_hoy), ingresos_semana (number), semana (reservaResumenSemanaResponse
+        con: total_reservas int y lunes..sabado int, siempre los seis dias), ingresos
+        (reservaResumenIngresosSemanaResponse con: total_ingresos number, lunes..sabado
+        number opcionales segun el dia efectivo).'
       parameters:
       - default: Bearer <token>
         description: Token Bearer
