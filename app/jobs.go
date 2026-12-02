@@ -72,6 +72,17 @@ func EjecutarEventoJob(ctx context.Context, jobs *Jobs, payload []byte) (resulta
 			return out, true, fmt.Errorf("quedaron reportes sin enviar; el Scheduler reintenta: %s", detalle)
 		}
 		return out, true, nil
+	case "stock":
+		// {"job":"stock"}: revisa el bajo stock y avisa lo que aun no se aviso. Util como red de seguridad (por ejemplo cada
+		// hora) si el stock puede cambiar fuera de la API.
+		if jobs == nil || jobs.AlertasStock == nil {
+			return nil, true, errors.New("job stock no disponible")
+		}
+		n, err := jobs.AlertasStock.Revisar()
+		if err != nil {
+			return nil, true, err
+		}
+		return ResultadoJob{Job: "stock", Mensaje: fmt.Sprintf("%d item(s) con bajo stock avisados", n)}, true, nil
 	default:
 		return nil, true, fmt.Errorf("job desconocido: %q", ev.Job)
 	}

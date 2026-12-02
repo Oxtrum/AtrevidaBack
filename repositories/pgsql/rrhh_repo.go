@@ -398,19 +398,46 @@ func (r *RRHHRepo) GenerarPlanilla(in GenerarPlanillaInput) (bool, error) {
 		}
 	}
 
+	categoriaID, err := categoriaSueldosTx(tx)
+	if err != nil {
+		return false, fmt.Errorf("error al obtener la categoria 'Sueldos y personal' para el egreso de la planilla: %w", err)
+	}
 	if _, err := tx.Exec(`
 		INSERT INTO movimientos_financieros
 			(naturaleza, clase, categoria_id, planilla_id, periodo, local_id, local_nombre, fecha, monto, descripcion,
 			 proveedor, metodo_pago, estado, nombre_usuario)
-		SELECT 'EGRESO', 'FIJO', (SELECT id FROM categorias_financieras
-		                          WHERE nombre = 'Sueldos y personal' AND activo AND naturaleza IN ('EGRESO','AMBOS') LIMIT 1),
+		SELECT 'EGRESO', 'FIJO', $8::int,
 		       $1, $2, e.local_id, l.nombre, $3, $4, $5, e.nombre || ' ' || e.apellido, e.metodo_pago, $6, 'sistema'
 		FROM empleados e LEFT JOIN locales l ON l.id = e.local_id
 		WHERE e.id = $7`,
-		planillaID, in.Periodo, in.FechaPago, v.CostoEmpresa, in.Descripcion, in.EstadoMov, in.EmpleadoID); err != nil {
-		return false, fmt.Errorf("error al generar el egreso de la planilla (verifica la categoria 'Sueldos y personal'): %w", err)
+		planillaID, in.Periodo, in.FechaPago, v.CostoEmpresa, in.Descripcion, in.EstadoMov, in.EmpleadoID, categoriaID); err != nil {
+		return false, fmt.Errorf("error al generar el egreso de la planilla: %w", err)
 	}
 	return true, tx.Commit()
+}
+
+// categoriaSueldosTx devuelve la categoria de egreso "Sueldos y personal" para el egreso de una planilla. La busca sin
+// distinguir mayusculas, prefiriendo una activa; si solo existe desactivada la usa igual (es un movimiento del sistema,
+// no una eleccion del usuario) y si no existe la crea. Asi la planilla (y el reporte automatico que la genera) no
+// falla porque alguien renombro, desactivo o borro la categoria desde el panel.
+func categoriaSueldosTx(tx *sqlx.Tx) (int, error) {
+	var id int
+	err := tx.Get(&id, `
+		SELECT id FROM categorias_financieras
+		WHERE LOWER(nombre) = 'sueldos y personal' AND naturaleza IN ('EGRESO','AMBOS')
+		ORDER BY activo DESC, id LIMIT 1`)
+	if err == nil {
+		return id, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return 0, err
+	}
+	if err := tx.QueryRowx(
+		`INSERT INTO categorias_financieras (nombre, naturaleza) VALUES ('Sueldos y personal', 'EGRESO') RETURNING id`,
+	).Scan(&id); err != nil {
+		return 0, fmt.Errorf("error al crear la categoria: %w", err)
+	}
+	return id, nil
 }
 
 // AdelantosDePlanilla devuelve los montos de adelantos ya descontados en la planilla.

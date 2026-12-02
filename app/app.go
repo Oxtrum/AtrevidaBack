@@ -27,6 +27,8 @@ const (
 type Jobs struct {
 	// Reportes envia los reportes periodicos de las 22:00.
 	Reportes *services.ReportesEnvioService
+	// AlertasStock revisa el bajo stock y avisa lo nuevo (red de seguridad por si el stock cambio sin pasar por la API).
+	AlertasStock *services.AlertasStockService
 }
 
 // Build initializes config, dependencies, handlers and the HTTP router.
@@ -156,10 +158,11 @@ func BuildConJobs() (*gin.Engine, *Jobs, error) {
 	reportesPeriodicos := services.NewReportesPeriodicosService(pgsqlrepo.NewReportesDatosRepo(pgDB), configuracionService)
 	reportesPeriodicos.PonerAlDia = []func() (int, error){gastosFijosService.GenerarHoy, rrhhService.GenerarHoy}
 	reportesEnvio := services.NewReportesEnvioService(reportesPeriodicos, pgsqlrepo.NewReportesEnviadosRepo(pgDB))
-	reportesEnvio.Correo = &services.SMTPCorreo{Config: services.ConfigCorreo{
+	correo := &services.SMTPCorreo{Config: services.ConfigCorreo{
 		Host: config.App.Correo.Host, Puerto: config.App.Correo.Port, Usuario: config.App.Correo.User,
 		Clave: config.App.Correo.Password, Remitente: config.App.Correo.From,
 	}}
+	reportesEnvio.Correo = correo
 	reportesEnvio.Destinatarios = config.App.Reportes.Destino
 	reportesEnvio.Habilitado = config.App.Reportes.Habilitado
 	reportesEnvio.Ubicacion = func() *time.Location {
@@ -170,11 +173,18 @@ func BuildConJobs() (*gin.Engine, *Jobs, error) {
 		return cfg.Ubicacion()
 	}
 	h.ReportesEnvio = reportesEnvio
+
+	// Aviso por correo la primera vez que un item baja de su stock minimo (no se repite hasta que se reponga).
+	alertasStock := services.NewAlertasStockService(inventarioRepo, pgsqlrepo.NewAlertasStockRepo(pgDB))
+	alertasStock.Correo = correo
+	alertasStock.Destinatarios = config.App.Reportes.Destino
+	alertasStock.Habilitado = config.App.Reportes.AlertasStock
+	h.AlertasStock = alertasStock
 	h.RRHH = rrhhService
 	h.Atenciones = atencionesService
 	h.JobSecret = config.App.Jobs.Secret
 
-	return router.Setup(h), &Jobs{Reportes: reportesEnvio}, nil
+	return router.Setup(h), &Jobs{Reportes: reportesEnvio, AlertasStock: alertasStock}, nil
 }
 
 func configureSwagger() {

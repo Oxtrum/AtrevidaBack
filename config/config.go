@@ -44,6 +44,9 @@ type ReportesConfig struct {
 	Destino []string
 	// Habilitado activa el envio automatico de las 22:00 (REPORTES_HABILITADO=true).
 	Habilitado bool
+	// AlertasStock avisa por correo (a Destino) cuando un item pasa a bajo stock. Activo salvo
+	// ALERTAS_STOCK_HABILITADO=false.
+	AlertasStock bool
 }
 
 // TurnstileConfig son los datos para validar tokens de Cloudflare Turnstile (siteverify).
@@ -141,8 +144,9 @@ func Load() {
 			From:     strings.TrimSpace(os.Getenv("SMTP_FROM")),
 		},
 		Reportes: ReportesConfig{
-			Destino:    splitCSV(os.Getenv("REPORTES_DESTINO")),
-			Habilitado: strings.EqualFold(strings.TrimSpace(os.Getenv("REPORTES_HABILITADO")), "true"),
+			Destino:      splitCSV(os.Getenv("REPORTES_DESTINO")),
+			Habilitado:   strings.EqualFold(strings.TrimSpace(os.Getenv("REPORTES_HABILITADO")), "true"),
+			AlertasStock:!strings.EqualFold(strings.TrimSpace(os.Getenv("ALERTAS_STOCK_HABILITADO")), "false"),
 		},
 	}
 }

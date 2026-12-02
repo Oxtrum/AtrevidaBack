@@ -30,7 +30,9 @@ type Container struct {
 	ReporteClientes   *services.ReporteClientesService
 	// ReportesEnvio genera los reportes periodicos (PDF y JSON) y los envia por correo.
 	ReportesEnvio *services.ReportesEnvioService
-	RRHH          *services.RRHHService
+	// AlertasStock avisa por correo cuando un item pasa a bajo stock (una vez hasta que se reponga).
+	AlertasStock *services.AlertasStockService
+	RRHH         *services.RRHHService
 	Atenciones    *services.AtencionesService
 	// JobSecret permite al job diario generar gastos fijos sin token de usuario.
 	JobSecret string

@@ -94,6 +94,8 @@ func Setup(h *handlers.Container) *gin.Engine {
 
 	// BD
 	bd := r.Group("/bd")
+	// Tras cada escritura exitosa, avisa por correo si algun item quedo con bajo stock (solo la primera vez).
+	bd.Use(h.RevisarBajoStock)
 	{
 		bd.GET("/categorias", h.GetCategorias)
 		bd.POST("/categorias", h.AuthRequired, h.CoordinacionRequired, h.CreateCategoria)
