@@ -10,13 +10,14 @@ import (
 
 // FiltroFlujo acota el flujo de caja unificado. Fechas inclusivas.
 type FiltroFlujo struct {
-	Desde   time.Time
-	Hasta   time.Time
-	LocalID *int
-	Origen  string // VENTA, COMPRA, GASTO_FIJO, GASTO_VARIABLE, OTRO_INGRESO
-	Estado  string // PAGADO, PENDIENTE, ANULADO
-	Q       string
-	Limit   int
+	Desde      time.Time
+	Hasta      time.Time
+	LocalID    *int
+	Origen     string // VENTA, COMPRA, GASTO_FIJO, GASTO_VARIABLE, OTRO_INGRESO
+	Naturaleza string // INGRESO o EGRESO
+	Estado     string // PAGADO, PENDIENTE, ANULADO
+	Q          string
+	Limit      int
 }
 
 // flujoBaseSQL une ventas (pagos) y movimientos financieros en una sola lista. Las compras de
@@ -52,6 +53,9 @@ func flujoWhere(f FiltroFlujo, conLocal bool) (string, []interface{}) {
 	}
 	if f.Origen != "" {
 		add("b.origen = $%d", f.Origen)
+	}
+	if f.Naturaleza != "" {
+		add("b.naturaleza = $%d", f.Naturaleza)
 	}
 	if f.Estado != "" {
 		add("b.estado = $%d", f.Estado)

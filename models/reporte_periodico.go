@@ -236,7 +236,7 @@ type FilaTendencia struct {
 type PersonalPeriodo struct {
 	// Todo el equipo.
 	Resumen ResumenPersonal `json:"resumen"`
-	// Cada persona, de la que mas produjo a la que menos.
+	// Cada persona, de la que mas atendio a la que menos.
 	Ranking []PersonaPeriodo `json:"ranking"`
 	// El mismo analisis por local.
 	Locales []PersonalLocal `json:"locales"`
@@ -274,7 +274,7 @@ type ResumenPersonal struct {
 
 // PersonaPeriodo es el rendimiento de una persona.
 type PersonaPeriodo struct {
-	// Puesto en el ranking por produccion.
+	// Puesto en el ranking por atenciones.
 	Posicion int `json:"posicion" example:"1"`
 	// Clave estable de la persona: e<id> si esta en RRHH, n<nombre> si no.
 	Clave string `json:"clave" example:"e4"`
@@ -304,7 +304,7 @@ type PersonaPeriodo struct {
 	ProduccionAnterior float64 `json:"produccion_anterior" example:"6200"`
 	// Variacion de la produccion; null si antes fue 0.
 	VariacionProduccionPct *float64 `json:"variacion_produccion_pct" example:"22.6"`
-	// Parte de la produccion del equipo.
+	// Parte de las atenciones del equipo.
 	ParticipacionPct float64 `json:"participacion_pct" example:"30.6"`
 	// Produccion por atencion.
 	ProduccionPorAtencion float64 `json:"produccion_por_atencion" example:"200"`
@@ -316,6 +316,18 @@ type PersonaPeriodo struct {
 	ServicioTop string `json:"servicio_top" example:"Masaje reductor"`
 	// Veces que atendio ese servicio.
 	ServicioTopCantidad int `json:"servicio_top_cantidad" example:"14"`
+	// Todos los servicios que atendio, del que mas veces hizo al que menos.
+	Servicios []ServicioPersona `json:"servicios"`
+}
+
+// ServicioPersona es un servicio que atendio una persona en el periodo.
+type ServicioPersona struct {
+	// Nombre del servicio.
+	Servicio string `json:"servicio" example:"Masaje reductor"`
+	// Veces que lo atendio.
+	Atenciones int `json:"atenciones" example:"14"`
+	// Parte de las atenciones de esa persona.
+	ParticipacionPct float64 `json:"participacion_pct" example:"36.8"`
 }
 
 // PersonalLocal es el rendimiento del personal en un local.
@@ -340,7 +352,7 @@ type ServicioPeriodo struct {
 	VariacionPct *float64 `json:"variacion_pct" example:"28.6"`
 	// Valor de las atenciones de ese servicio.
 	Produccion float64 `json:"produccion" example:"1800"`
-	// Parte de la produccion total.
+	// Parte de las atenciones totales.
 	ParticipacionPct float64 `json:"participacion_pct" example:"18.4"`
 	// Personas distintas que lo realizaron.
 	Personas int `json:"personas" example:"3"`

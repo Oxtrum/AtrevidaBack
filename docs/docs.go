@@ -5007,6 +5007,16 @@ const docTemplate = `{
                         "in": "query"
                     },
                     {
+                        "enum": [
+                            "INGRESO",
+                            "EGRESO"
+                        ],
+                        "type": "string",
+                        "description": "INGRESO (solo entradas) o EGRESO (solo salidas)",
+                        "name": "naturaleza",
+                        "in": "query"
+                    },
+                    {
                         "type": "string",
                         "description": "PAGADO, PENDIENTE o ANULADO",
                         "name": "estado",
@@ -5045,7 +5055,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Error de validacion: fechas, origen o estado invalidos",
+                        "description": "Error de validacion: fechas, origen, naturaleza o estado invalidos",
                         "schema": {
                             "$ref": "#/definitions/utils.APIResponse"
                         }
@@ -24648,12 +24658,12 @@ const docTemplate = `{
                     "example": "Maria Rojas"
                 },
                 "participacion_pct": {
-                    "description": "Parte de la produccion del equipo.",
+                    "description": "Parte de las atenciones del equipo.",
                     "type": "number",
                     "example": 30.6
                 },
                 "posicion": {
-                    "description": "Puesto en el ranking por produccion.",
+                    "description": "Puesto en el ranking por atenciones.",
                     "type": "integer",
                     "example": 1
                 },
@@ -24686,6 +24696,13 @@ const docTemplate = `{
                     "description": "Veces que atendio ese servicio.",
                     "type": "integer",
                     "example": 14
+                },
+                "servicios": {
+                    "description": "Todos los servicios que atendio, del que mas veces hizo al que menos.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/models.ServicioPersona"
+                    }
                 },
                 "variacion_atenciones_pct": {
                     "description": "Variacion de atenciones; null si antes fue 0.",
@@ -24855,7 +24872,7 @@ const docTemplate = `{
                     }
                 },
                 "ranking": {
-                    "description": "Cada persona, de la que mas produjo a la que menos.",
+                    "description": "Cada persona, de la que mas atendio a la que menos.",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/models.PersonaPeriodo"
@@ -26701,7 +26718,7 @@ const docTemplate = `{
                     "example": 7
                 },
                 "participacion_pct": {
-                    "description": "Parte de la produccion total.",
+                    "description": "Parte de las atenciones totales.",
                     "type": "number",
                     "example": 18.4
                 },
@@ -26729,6 +26746,26 @@ const docTemplate = `{
                     "description": "Variacion; null si antes fue 0.",
                     "type": "number",
                     "example": 28.6
+                }
+            }
+        },
+        "models.ServicioPersona": {
+            "type": "object",
+            "properties": {
+                "atenciones": {
+                    "description": "Veces que lo atendio.",
+                    "type": "integer",
+                    "example": 14
+                },
+                "participacion_pct": {
+                    "description": "Parte de las atenciones de esa persona.",
+                    "type": "number",
+                    "example": 36.8
+                },
+                "servicio": {
+                    "description": "Nombre del servicio.",
+                    "type": "string",
+                    "example": "Masaje reductor"
                 }
             }
         },

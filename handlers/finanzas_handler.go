@@ -633,11 +633,12 @@ func (h *Container) GetGastosFijosProximos(c *gin.Context) {
 // @Param fecha_hasta query string false "Fecha final YYYY-MM-DD" example(2026-10-31)
 // @Param local_id query int false "Filtra por local"
 // @Param origen query string false "VENTA, COMPRA, GASTO_FIJO, GASTO_VARIABLE u OTRO_INGRESO"
+// @Param naturaleza query string false "INGRESO (solo entradas) o EGRESO (solo salidas)" Enums(INGRESO, EGRESO)
 // @Param estado query string false "PAGADO, PENDIENTE o ANULADO"
 // @Param q query string false "Busca en codigo, categoria, detalle o local"
 // @Param limit query int false "Maximo de filas (1-1000, por defecto 300)"
 // @Success 200 {object} utils.APIResponse{data=flujoFinancieroResponse}
-// @Failure 400 {object} utils.APIResponse "Error de validacion: fechas, origen o estado invalidos"
+// @Failure 400 {object} utils.APIResponse "Error de validacion: fechas, origen, naturaleza o estado invalidos"
 // @Failure 401 {object} utils.APIResponse "Token requerido, invalido o expirado"
 // @Failure 403 {object} utils.APIResponse "Usuario no autorizado"
 // @Failure 500 {object} utils.APIResponse "Error interno del servidor"
@@ -666,7 +667,7 @@ func (h *Container) GetFlujoFinanciero(c *gin.Context) {
 		utils.RespondError(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	flujo, err := h.Finanzas.ObtenerFlujo(desde, hasta, localID, c.Query("origen"), c.Query("estado"), c.Query("q"), limit)
+	flujo, err := h.Finanzas.ObtenerFlujo(desde, hasta, localID, c.Query("origen"), c.Query("naturaleza"), c.Query("estado"), c.Query("q"), limit)
 	if err != nil {
 		respondTrastiendaError(c, err)
 		return

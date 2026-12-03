@@ -14,7 +14,7 @@ import (
 )
 
 // VersionReportePeriodico es la version del formato del JSON del reporte periodico.
-const VersionReportePeriodico = 2
+const VersionReportePeriodico = 3
 
 // datosReporteStore lee las filas del reporte; lo cumple *pgsqlrepo.ReportesDatosRepo.
 type datosReporteStore interface {
@@ -310,13 +310,37 @@ func acumularPersonal(filas []pgsqlrepo.AtencionValorFila, r rangoFechas, local 
 		p.dias[soloFecha(a.Fecha).Format(fechaISO)] = true
 		p.clientes[a.Cliente] = true
 		p.locales[a.LocalNombre] = true
-		if a.ServicioClave != "x" {
-			p.servicios[a.ServicioClave]++
-			if p.nombresServicio[a.ServicioClave] == "" {
-				p.nombresServicio[a.ServicioClave] = a.Servicio
-			}
+		// Toda atencion cuenta en el detalle por servicio, tambien las que no indican servicio.
+		p.servicios[a.ServicioClave]++
+		if p.nombresServicio[a.ServicioClave] == "" {
+			p.nombresServicio[a.ServicioClave] = nombreServicio(a.ServicioClave, a.Servicio)
 		}
 	}
+	return out
+}
+
+// nombreServicio es el nombre a mostrar de un servicio; las atenciones sin servicio se agrupan con un nombre propio.
+func nombreServicio(clave, nombre string) string {
+	if clave == "x" || strings.TrimSpace(nombre) == "" {
+		return "Sin servicio indicado"
+	}
+	return nombre
+}
+
+// serviciosPersona lista todos los servicios que atendio una persona, del mas hecho al menos (sin agrupar ni recortar).
+func serviciosPersona(p *acumPersona) []models.ServicioPersona {
+	out := make([]models.ServicioPersona, 0, len(p.servicios))
+	for clave, n := range p.servicios {
+		out = append(out, models.ServicioPersona{
+			Servicio: p.nombresServicio[clave], Atenciones: n, ParticipacionPct: pctSobre(float64(n), float64(p.atenciones)),
+		})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Atenciones != out[j].Atenciones {
+			return out[i].Atenciones > out[j].Atenciones
+		}
+		return strings.ToLower(out[i].Servicio) < strings.ToLower(out[j].Servicio)
+	})
 	return out
 }
 
@@ -392,7 +416,7 @@ func division(a, b float64) *float64 {
 	return &v
 }
 
-// personalDe arma el resumen y el ranking (por produccion) de un rango, comparado con anterior. pesoCosto reparte el
+// personalDe arma el resumen y el ranking (por atenciones) de un rango, comparado con anterior. pesoCosto reparte el
 // costo de cada persona segun la parte de sus atenciones en el ambito (1 para todos los locales).
 func personalDe(d *pgsqlrepo.DatosReporte, r, anterior rangoFechas, local *string, aportePct float64) (models.ResumenPersonal, []models.PersonaPeriodo) {
 	actual := acumularPersonal(d.Atenciones, r, local)
@@ -429,11 +453,12 @@ func personalDe(d *pgsqlrepo.DatosReporte, r, anterior rangoFechas, local *strin
 		fila.Locales = strings.Join(locales, ", ")
 		topClave, topN := "", 0
 		for k, n := range p.servicios {
-			if n > topN || (n == topN && k < topClave) {
+			if k != "x" && (n > topN || (n == topN && k < topClave)) {
 				topClave, topN = k, n
 			}
 		}
 		fila.ServicioTop, fila.ServicioTopCantidad = p.nombresServicio[topClave], topN
+		fila.Servicios = serviciosPersona(p)
 		if p.empleadoID != nil {
 			if costo, ok := costoLaboral(d, *p.empleadoID, r, aportePct); ok {
 				if local != nil {
@@ -471,11 +496,9 @@ func personalDe(d *pgsqlrepo.DatosReporte, r, anterior rangoFechas, local *strin
 	res.ProduccionSobreCosto = division(produccionConCosto, costoConProduccion)
 	res.MinutosAtendidos = int(math.Round(minutos))
 
+	// El ranking va por atenciones: el precio de cada atencion varia (dosis, descuentos), la cantidad no.
 	sort.SliceStable(ranking, func(i, j int) bool {
 		x, y := ranking[i], ranking[j]
-		if x.Produccion != y.Produccion {
-			return x.Produccion > y.Produccion
-		}
 		if x.Atenciones != y.Atenciones {
 			return x.Atenciones > y.Atenciones
 		}
@@ -483,7 +506,7 @@ func personalDe(d *pgsqlrepo.DatosReporte, r, anterior rangoFechas, local *strin
 	})
 	for i := range ranking {
 		ranking[i].Posicion = i + 1
-		ranking[i].ParticipacionPct = pctSobre(ranking[i].Produccion, res.Produccion)
+		ranking[i].ParticipacionPct = pctSobre(float64(ranking[i].Atenciones), float64(res.Atenciones))
 	}
 	return res, ranking
 }
@@ -497,7 +520,7 @@ func serviciosDe(d *pgsqlrepo.DatosReporte, r, anterior rangoFechas) []models.Se
 		nombres    map[string]string
 	}
 	actual, ant := map[string]*acum{}, map[string]int{}
-	total := 0.0
+	total := 0
 	for _, a := range d.Atenciones {
 		if enRango(a.Fecha, anterior) {
 			ant[a.ServicioClave]++
@@ -507,17 +530,13 @@ func serviciosDe(d *pgsqlrepo.DatosReporte, r, anterior rangoFechas) []models.Se
 		}
 		x := actual[a.ServicioClave]
 		if x == nil {
-			nombre := a.Servicio
-			if a.ServicioClave == "x" || strings.TrimSpace(nombre) == "" {
-				nombre = "Sin servicio indicado"
-			}
-			x = &acum{nombre: nombre, personas: map[string]int{}, nombres: map[string]string{}}
+			x = &acum{nombre: nombreServicio(a.ServicioClave, a.Servicio), personas: map[string]int{}, nombres: map[string]string{}}
 			actual[a.ServicioClave] = x
 		}
 		x.atenciones++
+		total++
 		if a.Valor != nil {
 			x.produccion += *a.Valor
-			total += *a.Valor
 		}
 		x.personas[a.PersonaClave]++
 		x.nombres[a.PersonaClave] = a.Nombre
@@ -533,13 +552,11 @@ func serviciosDe(d *pgsqlrepo.DatosReporte, r, anterior rangoFechas) []models.Se
 		out = append(out, models.ServicioPeriodo{
 			Servicio: x.nombre, Atenciones: x.atenciones, AtencionesAnterior: ant[clave],
 			VariacionPct: variacion(float64(x.atenciones), float64(ant[clave])), Produccion: redondearMonto(x.produccion),
-			ParticipacionPct: pctSobre(x.produccion, total), Personas: len(x.personas), TopNombre: x.nombres[top],
+			ParticipacionPct: pctSobre(float64(x.atenciones), float64(total)), Personas: len(x.personas), TopNombre: x.nombres[top],
 		})
 	}
+	// Del servicio mas realizado al menos: lo que se cobra por cada uno varia, las veces no.
 	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].Produccion != out[j].Produccion {
-			return out[i].Produccion > out[j].Produccion
-		}
 		if out[i].Atenciones != out[j].Atenciones {
 			return out[i].Atenciones > out[j].Atenciones
 		}
@@ -649,9 +666,8 @@ var (
 	indMargen     = defIndicador{"margen_pct", "Margen neto", "porcentaje", true}
 	indTicket     = defIndicador{"ticket_promedio", "Ticket promedio por cobro", "moneda", true}
 	indCobros     = defIndicador{"cobros", "Cobros realizados", "cantidad", true}
-	indProduccion = defIndicador{"produccion_personal", "Producción del personal", "moneda", true}
 	indAtenciones = defIndicador{"atenciones", "Atenciones", "cantidad", true}
-	indProdAtenc  = defIndicador{"produccion_por_atencion", "Producción por atención", "moneda", true}
+	indAtenPers   = defIndicador{"atenciones_por_persona", "Atenciones por persona", "decimal", true}
 	indClientes   = defIndicador{"clientes_atendidos", "Clientes atendidos", "cantidad", true}
 	indNuevos     = defIndicador{"clientes_nuevos", "Clientes nuevos", "cantidad", true}
 	indCancel     = defIndicador{"tasa_cancelacion_pct", "Tasa de cancelación", "porcentaje", false}
@@ -664,17 +680,17 @@ var indicadoresEjecutivos = []indicadorFoto{
 	{indMargen, func(f foto) float64 { return f.fin.margen() }},
 	{indTicket, func(f foto) float64 { return f.fin.ticket() }},
 	{indCobros, func(f foto) float64 { return float64(f.fin.pagos) }},
-	{indProduccion, func(f foto) float64 { return f.personal.Produccion }},
 	{indAtenciones, func(f foto) float64 { return float64(f.personal.Atenciones) }},
-	{indProdAtenc, func(f foto) float64 { return f.personal.ProduccionPorAtencion }},
+	{indAtenPers, func(f foto) float64 { return f.personal.AtencionesPorPersona }},
 	{indClientes, func(f foto) float64 { return float64(len(f.clientes.activos)) }},
 	{indNuevos, func(f foto) float64 { return float64(f.clientes.nuevos) }},
 	{indCancel, func(f foto) float64 { return f.clientes.tasaCancelacion() }},
 }
 
+// indicadoresLocal: ingresos, egresos, utilidad, margen (las posiciones 0 a 3 se leen por indice), ticket, atenciones y clientes.
 var indicadoresLocal = []indicadorFoto{
 	indicadoresEjecutivos[0], indicadoresEjecutivos[1], indicadoresEjecutivos[2], indicadoresEjecutivos[3],
-	indicadoresEjecutivos[4], indicadoresEjecutivos[6], indicadoresEjecutivos[7], indicadoresEjecutivos[9],
+	indicadoresEjecutivos[4], indicadoresEjecutivos[6], indicadoresEjecutivos[8],
 }
 
 var indicadoresClientes = []indicadorFoto{

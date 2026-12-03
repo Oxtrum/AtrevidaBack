@@ -115,14 +115,34 @@ func TestCostoLaboralUsaLaPlanillaOElSueldoProrrateado(t *testing.T) {
 	}
 }
 
-func TestPersonalOrdenaPorProduccionYCalculaProductividad(t *testing.T) {
+func TestPersonalOrdenaPorAtencionesYDetallaServicios(t *testing.T) {
+	d := datosDeEjemplo()
+	// Lucia suma una atencion barata mas: con 3 contra 2 va primera aunque Ana haya producido mas dinero.
+	d.Atenciones = append(d.Atenciones, pgsqlrepo.AtencionValorFila{Fecha: dia("2026-11-29"), LocalID: ptrInt(2), LocalNombre: "PASEO ARANJUEZ",
+		Nombre: "Lucia", PersonaClave: "nlucia", Servicio: "Facial", ServicioClave: "s:facial", Cliente: "c14", Valor: ptrF(10)})
+	_, ranking := personalDe(d, rf("2026-11-29", "2026-11-29"), rf("2026-11-28", "2026-11-28"), nil, 16.71)
+	if len(ranking) != 2 || ranking[0].Nombre != "Lucia" || ranking[0].Atenciones != 3 || ranking[0].ParticipacionPct != 60 || ranking[1].Posicion != 2 {
+		t.Fatalf("ranking = %+v", ranking)
+	}
+	lucia := ranking[0]
+	if len(lucia.Servicios) != 2 || lucia.Servicios[0].Servicio != "Facial" || lucia.Servicios[0].Atenciones != 2 ||
+		lucia.Servicios[0].ParticipacionPct != 66.7 || lucia.Servicios[1].Servicio != "Sin precio" || lucia.Servicios[1].Atenciones != 1 {
+		t.Fatalf("servicios de Lucia = %+v", lucia.Servicios)
+	}
+}
+
+func TestPersonalCalculaResumenYCosto(t *testing.T) {
 	d := datosDeEjemplo()
 	res, ranking := personalDe(d, rf("2026-11-29", "2026-11-29"), rf("2026-11-28", "2026-11-28"), nil, 16.71)
 	if res.Atenciones != 4 || res.Produccion != 400 || res.AtencionesSinValor != 1 || res.Personas != 2 || res.AtencionesAnterior != 1 {
 		t.Fatalf("resumen = %+v", res)
 	}
-	if len(ranking) != 2 || ranking[0].Nombre != "Ana Rojas" || ranking[0].Produccion != 300 || ranking[0].ParticipacionPct != 75 {
+	// Empate en atenciones: desempata el nombre.
+	if len(ranking) != 2 || ranking[0].Nombre != "Ana Rojas" || ranking[0].Atenciones != 2 || ranking[0].ParticipacionPct != 50 {
 		t.Fatalf("ranking = %+v", ranking)
+	}
+	if len(ranking[0].Servicios) != 1 || ranking[0].Servicios[0].Servicio != "Masaje" || ranking[0].Servicios[0].ParticipacionPct != 100 {
+		t.Fatalf("servicios de Ana = %+v", ranking[0].Servicios)
 	}
 	ana := ranking[0]
 	if ana.CostoLaboral == nil || *ana.CostoLaboral != 100 || ana.ProduccionSobreCosto == nil || *ana.ProduccionSobreCosto != 3 {
@@ -225,7 +245,7 @@ func TestReporteDiarioCompleto(t *testing.T) {
 	for _, h := range rep.Hallazgos {
 		textos += h.Texto + "\n"
 	}
-	for _, esperado := range []string{"Los ingresos subieron 75,0 %", "Ana Rojas lideró la producción", "egresos pendientes",
+	for _, esperado := range []string{"Los ingresos subieron 75,0 %", "Ana Rojas fue quien más atendió: 2 atenciones", "El servicio más realizado fue Masaje", "egresos pendientes",
 		"El mayor egreso fue Alquiler", "Por cobrar a clientes hoy: Bs 300,00 (2 clientes)", "frente al día anterior"} {
 		if !strings.Contains(textos, esperado) {
 			t.Errorf("falta %q en:\n%s", esperado, textos)

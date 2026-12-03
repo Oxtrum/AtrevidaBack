@@ -741,19 +741,13 @@ func (d *doc) egresos() {
 // ── Personal ────────────────────────────────────────────────────────────────────
 
 func (d *doc) resumenPersonal(r models.ResumenPersonal) {
-	prodCosto := "—"
-	if r.ProduccionSobreCosto != nil {
-		prodCosto = fmt.Sprintf("%s por cada %s 1", dinero(d.moneda, *r.ProduccionSobreCosto), d.moneda)
-	}
 	d.pares([][2]string{
-		{"Producción del equipo", dinero(d.moneda, r.Produccion) + conVariacion(r.VariacionProduccionPct)},
 		{"Atenciones", cantidad(float64(r.Atenciones)) + conVariacion(r.VariacionAtencionesPct)},
-		{"Producción por atención", dinero(d.moneda, r.ProduccionPorAtencion)},
+		{"Atenciones antes", cantidad(float64(r.AtencionesAnterior))},
 		{"Personas que atendieron", cantidad(float64(r.Personas))},
 		{"Atenciones por persona", decimal1(r.AtencionesPorPersona)},
 		{"Horas atendidas", decimal1(float64(r.MinutosAtendidos) / 60)},
 		{"Costo laboral del periodo", dinero(d.moneda, r.CostoLaboral)},
-		{"Producción por costo laboral", prodCosto},
 	})
 }
 
@@ -771,40 +765,53 @@ func (d *doc) rankingPersonal(ranking []models.PersonaPeriodo) {
 		return
 	}
 	cols := []col{
-		{"#", 6, "R"}, {"Persona", 32, "L"}, {"Atenc.", 12, "R"}, {"Var.", 15, "R"}, {"Producción", 22, "R"},
-		{"Var.", 15, "R"}, {"Part.", 18, "L"}, {"Prod/aten.", 17, "R"}, {"Aten/día", 13, "R"},
-		{"Costo lab.", 19, "R"}, {"Prod/costo", 17, "R"},
+		{"#", 6, "R"}, {"Persona", 40, "L"}, {"Atenc.", 14, "R"}, {"Antes", 13, "R"}, {"Var.", 16, "R"},
+		{"Part.", 24, "L"}, {"Días", 11, "R"}, {"Aten/día", 14, "R"}, {"Clientes", 15, "R"}, {"Servicio más hecho", 33, "L"},
 	}
 	filas := [][]celda{}
 	for _, p := range ranking {
-		costo, ratio := "—", "—"
-		if p.CostoLaboral != nil {
-			costo = numero(*p.CostoLaboral)
-		}
-		var colRatio *rgb
-		if p.ProduccionSobreCosto != nil {
-			ratio = decimal1(*p.ProduccionSobreCosto) + "x"
-			if *p.ProduccionSobreCosto < 1 {
-				colRatio = &colMalo
-			}
+		top := "—"
+		if p.ServicioTop != "" {
+			top = fmt.Sprintf("%s (%d)", p.ServicioTop, p.ServicioTopCantidad)
 		}
 		filas = append(filas, []celda{
-			c(fmt.Sprint(p.Posicion)), c(p.Nombre), c(cantidad(float64(p.Atenciones))),
+			c(fmt.Sprint(p.Posicion)), c(p.Nombre), {texto: cantidad(float64(p.Atenciones)), negrita: true},
+			c(cantidad(float64(p.AtencionesAnterior))),
 			{texto: variacion(p.VariacionAtencionesPct), color: colorPtr(p.VariacionAtencionesPct, true)},
-			{texto: numero(p.Produccion), negrita: true},
-			{texto: variacion(p.VariacionProduccionPct), color: colorPtr(p.VariacionProduccionPct, true)},
 			{texto: porcentaje(p.ParticipacionPct), barra: p.ParticipacionPct / 100},
-			c(numero(p.ProduccionPorAtencion)), c(decimal1(p.AtencionesPorDia)), c(costo), {texto: ratio, color: colRatio},
+			c(cantidad(float64(p.DiasTrabajados))), c(decimal1(p.AtencionesPorDia)), c(cantidad(float64(p.ClientesDistintos))), c(top),
 		})
 	}
 	d.tabla(cols, filas, nil)
 }
 
-// barrasPersonal dibuja la produccion de cada persona en barras horizontales.
+// serviciosPorPersona lista, para cada persona, todos los servicios que atendio y cuantas veces (sin recortar).
+// Cada persona abre con una fila resaltada con su total.
+func (d *doc) serviciosPorPersona(ranking []models.PersonaPeriodo) {
+	cols := []col{{"Persona", 50, "L"}, {"Servicio", 82, "L"}, {"Veces", 18, "R"}, {"Part. de sus atenciones", 36, "L"}}
+	filas := [][]celda{}
+	cabeceras := map[int]bool{}
+	for _, p := range ranking {
+		cabeceras[len(filas)] = true
+		filas = append(filas, []celda{
+			{texto: p.Nombre, negrita: true}, {texto: "Total", negrita: true},
+			{texto: cantidad(float64(p.Atenciones)), negrita: true}, c(""),
+		})
+		for _, s := range p.Servicios {
+			filas = append(filas, []celda{
+				c(""), c(s.Servicio), c(cantidad(float64(s.Atenciones))),
+				{texto: porcentaje(s.ParticipacionPct), barra: s.ParticipacionPct / 100},
+			})
+		}
+	}
+	d.tabla(cols, filas, func(i int) (bool, bool) { return cabeceras[i], false })
+}
+
+// barrasPersonal dibuja las atenciones de cada persona en barras horizontales.
 func (d *doc) barrasPersonal(ranking []models.PersonaPeriodo) {
 	maximo := 0.0
 	for _, p := range ranking {
-		maximo = math.Max(maximo, p.Produccion)
+		maximo = math.Max(maximo, float64(p.Atenciones))
 	}
 	if maximo <= 0 {
 		return
@@ -820,10 +827,10 @@ func (d *doc) barrasPersonal(ranking []models.PersonaPeriodo) {
 		d.pdf.SetXY(margen, y)
 		d.pdf.CellFormat(etiqueta, alto, d.ajustar(p.Nombre, etiqueta), "", 0, "L", false, 0, "")
 		d.relleno(colAcento)
-		d.pdf.Rect(margen+etiqueta, y+0.9, math.Max(ancho*p.Produccion/maximo, 0.3), alto-1.8, "F")
+		d.pdf.Rect(margen+etiqueta, y+0.9, math.Max(ancho*float64(p.Atenciones)/maximo, 0.3), alto-1.8, "F")
 		d.fuente("B", 7.5)
 		d.pdf.SetXY(margen+etiqueta+ancho, y)
-		d.pdf.CellFormat(valor, alto, d.tr(dinero(d.moneda, p.Produccion)), "", 0, "R", false, 0, "")
+		d.pdf.CellFormat(valor, alto, d.tr(fmt.Sprintf("%s (%s)", cantidad(float64(p.Atenciones)), porcentaje(p.ParticipacionPct))), "", 0, "R", false, 0, "")
 		d.pdf.SetXY(margen, y+alto)
 	}
 	d.pdf.Ln(2)
@@ -831,15 +838,20 @@ func (d *doc) barrasPersonal(ranking []models.PersonaPeriodo) {
 
 func (d *doc) personal() {
 	p := d.rep.Personal
-	d.seccion("Rendimiento del personal", "Producción: valor de los servicios atendidos (precio de la reserva, del paquete por sesión o de catálogo). "+
-		"Costo laboral: planilla o sueldo prorrateado. Variaciones contra "+d.principal()+".")
+	d.seccion("Atenciones del personal", "Cuántas atenciones hizo cada persona y de qué servicios, comparado con "+d.principal()+
+		". Se mide por atenciones y no por dinero porque el precio de un servicio cambia según la dosis, el paquete o el descuento. "+
+		"Costo laboral: planilla o sueldo prorrateado.")
 	d.resumenPersonal(p.Resumen)
 	if len(p.Ranking) > 0 {
-		d.subtitulo("Producción por persona")
+		d.subtitulo("Atenciones por persona")
 		d.barrasPersonal(p.Ranking)
-		d.subtitulo("Ranking del equipo")
+		d.subtitulo("Ranking del equipo por atenciones")
 	}
 	d.rankingPersonal(p.Ranking)
+	if len(p.Ranking) > 0 {
+		d.subtitulo("Servicios que atendió cada persona")
+		d.serviciosPorPersona(p.Ranking)
+	}
 	if len(p.Locales) > 1 {
 		for _, l := range p.Locales {
 			d.subtitulo("Personal en " + l.Local)
@@ -852,35 +864,35 @@ func (d *doc) personal() {
 // ── Servicios, locales y clientes ───────────────────────────────────────────────
 
 func (d *doc) servicios() {
-	d.seccion("Servicios realizados", "Atenciones registradas por servicio y lo que produjeron, del que más produjo al que menos.")
+	d.seccion("Servicios realizados", "Atenciones registradas por servicio, del más realizado al menos, comparadas con "+d.principal()+".")
 	if len(d.rep.Servicios) == 0 {
 		d.vacio("Sin atenciones registradas en el periodo.")
 		return
 	}
 	cols := []col{
-		{"#", 7, "R"}, {"Servicio", 60, "L"}, {"Veces", 13, "R"}, {"Antes", 13, "R"}, {"Var.", 16, "R"},
-		{"Producción", 24, "R"}, {"Part.", 22, "L"}, {"Quién más lo hizo", 31, "L"},
+		{"#", 7, "R"}, {"Servicio", 58, "L"}, {"Veces", 15, "R"}, {"Antes", 15, "R"}, {"Var.", 17, "R"},
+		{"Part.", 26, "L"}, {"Personas", 15, "R"}, {"Quién más lo hizo", 33, "L"},
 	}
 	filas := [][]celda{}
 	for i, s := range d.rep.Servicios {
 		filas = append(filas, []celda{
 			c(fmt.Sprint(i + 1)), c(s.Servicio), {texto: cantidad(float64(s.Atenciones)), negrita: true},
 			c(cantidad(float64(s.AtencionesAnterior))), {texto: variacion(s.VariacionPct), color: colorPtr(s.VariacionPct, true)},
-			c(numero(s.Produccion)), {texto: porcentaje(s.ParticipacionPct), barra: s.ParticipacionPct / 100}, c(textoOGuion(s.TopNombre)),
+			{texto: porcentaje(s.ParticipacionPct), barra: s.ParticipacionPct / 100}, c(cantidad(float64(s.Personas))), c(textoOGuion(s.TopNombre)),
 		})
 	}
 	d.tabla(cols, filas, nil)
 }
 
 func (d *doc) locales() {
-	d.seccion("Resultados por local", "Cada local con sus ingresos, egresos y producción. Los egresos generales (sin local) no se reparten.")
+	d.seccion("Resultados por local", "Cada local con sus ingresos, egresos y atenciones. Los egresos generales (sin local) no se reparten.")
 	if len(d.rep.Locales) == 0 {
 		d.vacio("Sin movimiento por local.")
 		return
 	}
 	cols := []col{
-		{"Local", 36, "L"}, {"Ingresos", 25, "R"}, {"Var.", 15, "R"}, {"Part.", 22, "L"}, {"Egresos", 23, "R"},
-		{"Utilidad", 23, "R"}, {"Margen", 14, "R"}, {"Atenc.", 12, "R"}, {"Producción", 16, "R"},
+		{"Local", 50, "L"}, {"Ingresos", 25, "R"}, {"Var.", 15, "R"}, {"Part.", 22, "L"}, {"Egresos", 23, "R"},
+		{"Utilidad", 23, "R"}, {"Margen", 14, "R"}, {"Atenc.", 14, "R"},
 	}
 	filas := [][]celda{}
 	for _, l := range d.rep.Locales {
@@ -901,7 +913,7 @@ func (d *doc) locales() {
 			c(l.Local), {texto: dinero(d.moneda, ing.Valor), negrita: true}, {texto: variacion(varIng), color: colorPtr(varIng, true)},
 			{texto: porcentaje(l.ParticipacionIngresosPct), barra: l.ParticipacionIngresosPct / 100},
 			c(dinero(d.moneda, v["egresos_total"].Valor)), ut, c(porcentaje(v["margen_pct"].Valor)),
-			c(cantidad(v["atenciones"].Valor)), c(numero(v["produccion_personal"].Valor)),
+			c(cantidad(v["atenciones"].Valor)),
 		})
 	}
 	d.tabla(cols, filas, nil)

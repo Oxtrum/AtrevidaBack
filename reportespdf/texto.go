@@ -9,7 +9,7 @@ import (
 // clavesResumenCorreo son los indicadores que van en el cuerpo del correo, en este orden.
 var clavesResumenCorreo = []string{
 	"ingresos_total", "egresos_total", "utilidad_neta", "margen_pct", "ticket_promedio",
-	"produccion_personal", "atenciones", "clientes_atendidos",
+	"atenciones", "atenciones_por_persona", "clientes_atendidos",
 }
 
 // maxHallazgosCorreo es cuantas conclusiones van en el cuerpo del correo; el PDF trae todas.

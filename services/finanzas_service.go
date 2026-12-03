@@ -415,11 +415,16 @@ var (
 )
 
 // ObtenerFlujo arma el flujo de caja del rango. Sin fechas usa el mes actual (zona horaria configurada).
-func (s *FinanzasService) ObtenerFlujo(desde, hasta *time.Time, localID *int, origen, estado, q string, limit int) (*FlujoCaja, error) {
+// naturaleza (INGRESO o EGRESO) deja solo las entradas o solo las salidas.
+func (s *FinanzasService) ObtenerFlujo(desde, hasta *time.Time, localID *int, origen, naturaleza, estado, q string, limit int) (*FlujoCaja, error) {
 	origen = strings.ToUpper(strings.TrimSpace(origen))
+	naturaleza = strings.ToUpper(strings.TrimSpace(naturaleza))
 	estado = strings.ToUpper(strings.TrimSpace(estado))
 	if origen != "" && !flujoOrigenes[origen] {
 		return nil, errors.New("origen invalido, use VENTA, COMPRA, GASTO_FIJO, GASTO_VARIABLE u OTRO_INGRESO")
+	}
+	if naturaleza != "" && naturaleza != "INGRESO" && naturaleza != "EGRESO" {
+		return nil, errors.New("naturaleza invalida, use INGRESO o EGRESO")
 	}
 	if estado != "" && !flujoEstados[estado] {
 		return nil, errors.New("estado invalido, use PAGADO, PENDIENTE o ANULADO")
@@ -440,7 +445,7 @@ func (s *FinanzasService) ObtenerFlujo(desde, hasta *time.Time, localID *int, or
 	if h.Before(d) {
 		return nil, errors.New("fecha_hasta no puede ser anterior a fecha_desde")
 	}
-	f := pgsqlrepo.FiltroFlujo{Desde: d, Hasta: h, LocalID: localID, Origen: origen, Estado: estado, Q: q, Limit: limit}
+	f := pgsqlrepo.FiltroFlujo{Desde: d, Hasta: h, LocalID: localID, Origen: origen, Naturaleza: naturaleza, Estado: estado, Q: q, Limit: limit}
 	movs, truncado, err := s.repo.ListFlujo(f)
 	if err != nil {
 		return nil, err

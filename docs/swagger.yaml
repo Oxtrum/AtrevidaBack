@@ -6131,11 +6131,11 @@ definitions:
         example: Maria Rojas
         type: string
       participacion_pct:
-        description: Parte de la produccion del equipo.
+        description: Parte de las atenciones del equipo.
         example: 30.6
         type: number
       posicion:
-        description: Puesto en el ranking por produccion.
+        description: Puesto en el ranking por atenciones.
         example: 1
         type: integer
       produccion:
@@ -6162,6 +6162,12 @@ definitions:
         description: Veces que atendio ese servicio.
         example: 14
         type: integer
+      servicios:
+        description: Todos los servicios que atendio, del que mas veces hizo al que
+          menos.
+        items:
+          $ref: '#/definitions/models.ServicioPersona'
+        type: array
       variacion_atenciones_pct:
         description: Variacion de atenciones; null si antes fue 0.
         example: 22.6
@@ -6294,7 +6300,7 @@ definitions:
           $ref: '#/definitions/models.PersonalLocal'
         type: array
       ranking:
-        description: Cada persona, de la que mas produjo a la que menos.
+        description: Cada persona, de la que mas atendio a la que menos.
         items:
           $ref: '#/definitions/models.PersonaPeriodo'
         type: array
@@ -7678,7 +7684,7 @@ definitions:
         example: 7
         type: integer
       participacion_pct:
-        description: Parte de la produccion total.
+        description: Parte de las atenciones totales.
         example: 18.4
         type: number
       personas:
@@ -7701,6 +7707,21 @@ definitions:
         description: Variacion; null si antes fue 0.
         example: 28.6
         type: number
+    type: object
+  models.ServicioPersona:
+    properties:
+      atenciones:
+        description: Veces que lo atendio.
+        example: 14
+        type: integer
+      participacion_pct:
+        description: Parte de las atenciones de esa persona.
+        example: 36.8
+        type: number
+      servicio:
+        description: Nombre del servicio.
+        example: Masaje reductor
+        type: string
     type: object
   models.ServicioPersonal:
     properties:
@@ -11762,6 +11783,13 @@ paths:
         in: query
         name: origen
         type: string
+      - description: INGRESO (solo entradas) o EGRESO (solo salidas)
+        enum:
+        - INGRESO
+        - EGRESO
+        in: query
+        name: naturaleza
+        type: string
       - description: PAGADO, PENDIENTE o ANULADO
         in: query
         name: estado
@@ -11787,7 +11815,7 @@ paths:
                   $ref: '#/definitions/handlers.flujoFinancieroResponse'
               type: object
         "400":
-          description: 'Error de validacion: fechas, origen o estado invalidos'
+          description: 'Error de validacion: fechas, origen, naturaleza o estado invalidos'
           schema:
             $ref: '#/definitions/utils.APIResponse'
         "401":

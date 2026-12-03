@@ -55,9 +55,8 @@ func reporteDeEjemplo(personas int) *models.ReportePeriodico {
 			ind("margen_pct", "Margen neto", "porcentaje", true, 83.8, 70, 100),
 			ind("ticket_promedio", "Ticket promedio por cobro", "moneda", true, 102.8, 98, 110),
 			ind("cobros", "Cobros realizados", "cantidad", true, 18, 15, 19),
-			ind("produccion_personal", "Producción del personal", "moneda", true, 2400, 2000, 2600),
 			ind("atenciones", "Atenciones", "cantidad", true, 14, 12, 16),
-			ind("produccion_por_atencion", "Producción por atención", "moneda", true, 171.4, 166.7, 162.5),
+			ind("atenciones_por_persona", "Atenciones por persona", "decimal", true, 2.3, 2.4, 2.7),
 			ind("clientes_atendidos", "Clientes atendidos", "cantidad", true, 12, 11, 14),
 			ind("clientes_nuevos", "Clientes nuevos", "cantidad", true, 3, 1, 2),
 			ind("tasa_cancelacion_pct", "Tasa de cancelación", "porcentaje", false, 12.5, 8, 10),
@@ -116,7 +115,8 @@ func reporteDeEjemplo(personas int) *models.ReportePeriodico {
 			Posicion: i + 1, Clave: fmt.Sprintf("e%d", i), Nombre: fmt.Sprintf("Persona número %d con nombre largo", i+1),
 			Atenciones: 10 - i%5, AtencionesAnterior: 8, VariacionAtencionesPct: f(25), DiasTrabajados: 1, AtencionesPorDia: 10,
 			Produccion: prod, ProduccionAnterior: 900, VariacionProduccionPct: f((prod - 900) / 9), ParticipacionPct: prod / total * 100,
-			ProduccionPorAtencion: 100, ServicioTop: "Masaje",
+			ProduccionPorAtencion: 100, ServicioTop: "Masaje", ServicioTopCantidad: 6,
+			Servicios: []models.ServicioPersona{{Servicio: "Masaje", Atenciones: 6, ParticipacionPct: 60}, {Servicio: "Facial con nombre largo de catálogo", Atenciones: 4, ParticipacionPct: 40}},
 		}
 		if i%3 != 2 {
 			p.CostoLaboral = f(300)
@@ -135,12 +135,12 @@ func reporteDeEjemplo(personas int) *models.ReportePeriodico {
 		{Local: "SAN MARTIN", ParticipacionIngresosPct: 60, Indicadores: []models.IndicadorPeriodo{
 			ind("ingresos_total", "Ingresos totales", "moneda", true, 1110, 900, 1200), ind("egresos_total", "Egresos pagados", "moneda", false, 200, 300, 0),
 			ind("utilidad_neta", "Utilidad neta", "moneda", true, 910, 600, 1200), ind("margen_pct", "Margen neto", "porcentaje", true, 82, 66.7, 100),
-			ind("ticket_promedio", "Ticket", "moneda", true, 100, 90, 120), ind("produccion_personal", "Producción", "moneda", true, 1500, 1200, 1600),
+			ind("ticket_promedio", "Ticket", "moneda", true, 100, 90, 120),
 			ind("atenciones", "Atenciones", "cantidad", true, 9, 7, 10), ind("clientes_atendidos", "Clientes", "cantidad", true, 8, 7, 9)}},
 		{Local: "PASEO ARANJUEZ", ParticipacionIngresosPct: 40, Indicadores: []models.IndicadorPeriodo{
 			ind("ingresos_total", "Ingresos totales", "moneda", true, 740.5, 600, 900), ind("egresos_total", "Egresos pagados", "moneda", false, 900, 150, 0),
 			ind("utilidad_neta", "Utilidad neta", "moneda", true, -159.5, 450, 900), ind("margen_pct", "Margen neto", "porcentaje", true, -21.5, 75, 100),
-			ind("ticket_promedio", "Ticket", "moneda", true, 105, 100, 110), ind("produccion_personal", "Producción", "moneda", true, 900, 800, 1000),
+			ind("ticket_promedio", "Ticket", "moneda", true, 105, 100, 110),
 			ind("atenciones", "Atenciones", "cantidad", true, 5, 5, 6), ind("clientes_atendidos", "Clientes", "cantidad", true, 4, 4, 5)}},
 	}
 	return rep
@@ -202,5 +202,15 @@ func TestFormatos(t *testing.T) {
 		if got != want {
 			t.Errorf("got %q, quiero %q", got, want)
 		}
+	}
+}
+
+func TestCorreoResumeAtencionesSinProduccion(t *testing.T) {
+	texto := ResumenTexto(reporteDeEjemplo(3), "r.pdf", "r.json", "")
+	if !strings.Contains(texto, "- Atenciones: 14 (+16,7 %)") || !strings.Contains(texto, "- Atenciones por persona: 2,3") {
+		t.Errorf("faltan las atenciones en:\n%s", texto)
+	}
+	if strings.Contains(texto, "Producción") {
+		t.Errorf("el correo ya no debe hablar de producción:\n%s", texto)
 	}
 }

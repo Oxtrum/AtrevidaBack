@@ -155,31 +155,26 @@ func hallazgos(rep *models.ReportePeriodico, actual foto, principal rangoCompara
 
 	// 7. Personal.
 	p := rep.Personal
-	if len(p.Ranking) > 0 && p.Ranking[0].Produccion > 0 {
+	if len(p.Ranking) > 0 && p.Ranking[0].Atenciones > 0 {
 		top := p.Ranking[0]
-		agregar("positivo", fmt.Sprintf("%s lideró la producción con %s (%s del equipo, %d atenciones).", top.Nombre,
-			dineroTexto(moneda, top.Produccion), pctTexto(top.ParticipacionPct), top.Atenciones))
+		texto := fmt.Sprintf("%s fue quien más atendió: %s (%s del equipo)", top.Nombre,
+			plural(top.Atenciones, "atención", "atenciones"), pctTexto(top.ParticipacionPct))
+		if top.ServicioTop != "" {
+			texto += fmt.Sprintf(", sobre todo %s (%d)", top.ServicioTop, top.ServicioTopCantidad)
+		}
+		agregar("positivo", texto+".")
 		var crece *models.PersonaPeriodo
 		for i := range p.Ranking {
 			x := &p.Ranking[i]
-			if x.VariacionProduccionPct != nil && *x.VariacionProduccionPct >= 10 && x.Atenciones >= 2 &&
-				(crece == nil || *x.VariacionProduccionPct > *crece.VariacionProduccionPct) {
+			if x.VariacionAtencionesPct != nil && *x.VariacionAtencionesPct >= 10 && x.Atenciones >= 2 &&
+				(crece == nil || *x.VariacionAtencionesPct > *crece.VariacionAtencionesPct) {
 				crece = x
 			}
 		}
 		if crece != nil && crece.Clave != top.Clave {
-			agregar("positivo", fmt.Sprintf("%s fue quien más creció: producción %s%s frente %s.", crece.Nombre,
-				signo(*crece.VariacionProduccionPct), pctAbs(*crece.VariacionProduccionPct), contra))
+			agregar("positivo", fmt.Sprintf("%s fue quien más creció: atenciones %s%s frente %s (%d contra %d).", crece.Nombre,
+				signo(*crece.VariacionAtencionesPct), pctAbs(*crece.VariacionAtencionesPct), contra, crece.Atenciones, crece.AtencionesAnterior))
 		}
-	}
-	if p.Resumen.ProduccionSobreCosto != nil {
-		r := *p.Resumen.ProduccionSobreCosto
-		tipo := "info"
-		if r < 1 {
-			tipo = "alerta"
-		}
-		agregar(tipo, fmt.Sprintf("Cada %s de costo laboral del personal que atendió produjo %s en servicios.",
-			dineroTexto(moneda, 1), dineroTexto(moneda, r)))
 	}
 	if p.Resumen.VariacionAtencionesPct != nil && math.Abs(*p.Resumen.VariacionAtencionesPct) >= 10 {
 		tipo := "positivo"
@@ -192,10 +187,10 @@ func hallazgos(rep *models.ReportePeriodico, actual foto, principal rangoCompara
 	}
 
 	// 8. Servicio estrella.
-	if len(rep.Servicios) > 0 && rep.Servicios[0].Produccion > 0 {
+	if len(rep.Servicios) > 0 && rep.Servicios[0].Atenciones > 0 {
 		s := rep.Servicios[0]
-		agregar("info", fmt.Sprintf("El servicio que más produjo fue %s: %s (%s), %d atenciones.", s.Servicio,
-			dineroTexto(moneda, s.Produccion), pctTexto(s.ParticipacionPct), s.Atenciones))
+		agregar("info", fmt.Sprintf("El servicio más realizado fue %s: %s (%s de las atenciones).", s.Servicio,
+			plural(s.Atenciones, "vez", "veces"), pctTexto(s.ParticipacionPct)))
 	}
 
 	// 9. Locales.
@@ -235,9 +230,6 @@ func hallazgos(rep *models.ReportePeriodico, actual foto, principal rangoCompara
 	}
 	if rep.Inventario.ItemsBajoStock > 0 {
 		agregar("alerta", fmt.Sprintf("%d ítems del inventario están en o bajo su stock mínimo.", rep.Inventario.ItemsBajoStock))
-	}
-	if n := p.Resumen.AtencionesSinValor; n > 0 {
-		agregar("info", fmt.Sprintf("%d atenciones no tienen precio (servicio sin precio en el catálogo): no suman producción.", n))
 	}
 
 	// Las alertas primero; el resto conserva su orden.
@@ -290,8 +282,8 @@ func notasReporte(rep *models.ReportePeriodico, principal rangoComparado) []stri
 		"Ingresos: cobros PAGADOS (ventas de caja y cobros a cuenta de clientes) más otros ingresos registrados en finanzas. " +
 			"Los ajustes de saldo de clientes no son ingresos. Cada cobro cuenta en el día de " + rep.ZonaHoraria + " en que ocurrió.",
 		"Egresos: solo los pagados. Los pendientes se informan aparte y no restan a la utilidad.",
-		"Producción del personal: valor de los servicios atendidos, con el precio de la reserva o, si no tiene, el precio por " +
-			"sesión del paquete o el precio de catálogo del servicio. Es una estimación del valor generado, no lo cobrado.",
+		"Personal y servicios: se miden por atenciones (cuántas veces se atendió y de qué servicio), no por su valor en dinero, " +
+			"porque el precio de un mismo servicio cambia según la dosis, el paquete o el descuento.",
 		"Costo laboral: costo para la empresa de la planilla de sueldo de cada mes o, si aún no existe, el sueldo base más el " +
 			"aporte patronal, prorrateado por los días del periodo. En cada local se reparte según la parte de las atenciones de la persona.",
 		"Punto de equilibrio: egresos fijos divididos por el margen de contribución (ingresos menos egresos variables, sobre ingresos).",
