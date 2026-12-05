@@ -5310,7 +5310,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Crea (si no existe) y paga en un solo paso el egreso de cada cobro indicado, ya vencido o por adelantado. No se puede adelantar un gasto que tiene pagos atrasados sin pagarlos: los vencidos deben estar pagados o ir en la misma solicitud. Cada fecha debe ser un cobro real de la plantilla segun su frecuencia y vigencia; pagar dos veces el mismo cobro no duplica, y un cobro anulado no se revive. Los cobros no indicados no se generan. Requiere token Bearer con rol admin_sys.",
+                "description": "Crea (si no existe) y paga en un solo paso el egreso de cada cobro indicado, ya vencido o por adelantado. No se puede adelantar un gasto que tiene pagos atrasados sin pagarlos: los vencidos deben estar pagados o ir en la misma solicitud. Cada fecha debe ser un cobro real de la plantilla segun su frecuencia y vigencia; pagar dos veces el mismo cobro no duplica, y un cobro anulado no se revive. Los cobros no indicados no se generan. Cada cobro puede llevar ` + "`" + `monto` + "`" + ` con lo pagado de verdad (p. ej. un sueldo con descuentos por faltas): el egreso de ese cobro queda con ese monto y la plantilla no cambia. Requiere token Bearer con rol admin_sys.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5360,7 +5360,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Error de validacion: fecha que no es un cobro valido, gasto inactivo, cobro anulado o fecha demasiado lejana",
+                        "description": "Error de validacion: fecha que no es un cobro valido, gasto inactivo, cobro anulado, fecha demasiado lejana o monto no positivo",
                         "schema": {
                             "$ref": "#/definitions/utils.APIResponse"
                         }
@@ -6119,7 +6119,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Cambia el estado a PAGADO o ANULADO. Anular exige motivo; los movimientos no se borran. Un egreso de compra de inventario se anula desde la compra. Requiere token Bearer con rol admin_sys.",
+                "description": "Cambia el estado a PAGADO o ANULADO. Anular exige motivo; los movimientos no se borran. Un egreso de compra de inventario se anula desde la compra. Al marcar PAGADO se puede enviar ` + "`" + `monto` + "`" + ` con lo pagado de verdad (p. ej. un sueldo con descuentos por faltas): reemplaza el monto solo de ese movimiento, no el del gasto fijo; no aplica a egresos de compras ni de planillas. Requiere token Bearer con rol admin_sys.",
                 "consumes": [
                     "application/json"
                 ],
@@ -6177,7 +6177,7 @@ const docTemplate = `{
                         }
                     },
                     "400": {
-                        "description": "Error de validacion: estado invalido, motivo requerido al anular",
+                        "description": "Error de validacion: estado invalido, motivo requerido al anular, monto no positivo o enviado sin PAGADO, egreso de planilla",
                         "schema": {
                             "$ref": "#/definitions/utils.APIResponse"
                         }
@@ -17787,6 +17787,11 @@ const docTemplate = `{
                     "type": "string",
                     "example": "ANULADO"
                 },
+                "monto": {
+                    "description": "Monto realmente pagado, opcional y solo con estado PAGADO (p. ej. sueldo con descuentos). Reemplaza el monto de\nese movimiento; el gasto fijo de origen no cambia. Omitido = se paga el monto registrado.",
+                    "type": "number",
+                    "example": 1100
+                },
                 "motivo": {
                     "description": "Motivo, obligatorio al anular",
                     "type": "string",
@@ -18070,6 +18075,11 @@ const docTemplate = `{
                     "description": "Gasto fijo",
                     "type": "integer",
                     "example": 1
+                },
+                "monto": {
+                    "description": "Monto realmente pagado, opcional (p. ej. sueldo con descuentos por faltas). Omitido = el monto del gasto.\nSolo afecta al egreso de ese cobro, no a la plantilla.",
+                    "type": "number",
+                    "example": 1100
                 }
             }
         },

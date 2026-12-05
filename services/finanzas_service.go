@@ -278,13 +278,34 @@ func (s *FinanzasService) EliminarMovimiento(id int) error {
 	return s.repo.DeleteMovimiento(id)
 }
 
-// CambiarEstado marca PAGADO o ANULADO (la anulacion exige motivo, RN-23).
-func (s *FinanzasService) CambiarEstado(id int, estado string, motivo *string) error {
+// CambiarEstado marca PAGADO o ANULADO (la anulacion exige motivo, RN-23). Al marcar PAGADO, monto (opcional)
+// registra lo que se pago de verdad (p. ej. un sueldo con descuentos por faltas); solo afecta a ese movimiento.
+func (s *FinanzasService) CambiarEstado(id int, estado string, motivo *string, monto *float64) error {
 	estado = strings.ToUpper(strings.TrimSpace(estado))
 	if estado != "PAGADO" && estado != "ANULADO" {
 		return errors.New("estado invalido, valores permitidos: PAGADO, ANULADO")
 	}
 	motivo = trimPtr(motivo)
+	if monto != nil {
+		if estado != "PAGADO" {
+			return errors.New("monto solo se envia al marcar PAGADO")
+		}
+		if *monto <= 0 {
+			return errors.New("monto debe ser mayor a 0")
+		}
+		actual, err := s.repo.GetMovimiento(id)
+		if err != nil {
+			return err
+		}
+		if actual.CompraID != nil {
+			return errors.New("el egreso pertenece a una compra de inventario: para corregirlo anula la compra")
+		}
+		if actual.PlanillaID != nil {
+			return errors.New("el egreso pertenece a una planilla de sueldos: gestionalo desde Recursos Humanos")
+		}
+		m := redondearMonto(*monto)
+		monto = &m
+	}
 	if estado == "ANULADO" {
 		if motivo == nil {
 			return errors.New("motivo es requerido para anular")
@@ -300,7 +321,7 @@ func (s *FinanzasService) CambiarEstado(id int, estado string, motivo *string) e
 			return errors.New("el egreso pertenece a una planilla de sueldos: anula la planilla desde Recursos Humanos")
 		}
 	}
-	return s.repo.CambiarEstadoMovimiento(id, estado, motivo)
+	return s.repo.CambiarEstadoMovimiento(id, estado, motivo, monto)
 }
 
 // ─── Compras ──────────────────────────────────────────────────────────────────

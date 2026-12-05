@@ -474,6 +474,8 @@ func (s *GastosFijosService) GenerarHoy() (int, error) {
 type CobroPago struct {
 	GastoFijoID int
 	FechaCobro  string
+	// Monto realmente pagado (p. ej. sueldo con descuentos); nil = el monto del gasto.
+	Monto *float64
 }
 
 // Protecciones internas para que una fecha absurda (ej. el anio 9000) no deje al servidor iterando: no son un
@@ -530,7 +532,15 @@ func (s *GastosFijosService) PagarCobros(cobros []CobroPago, usuarioID *int, usu
 		if periodo == nil {
 			return 0, fmt.Errorf("el %s no es un cobro valido de %q", c.FechaCobro, g.Nombre)
 		}
-		lista = append(lista, pgsqlrepo.CobroPagar{GastoFijoID: g.ID, Periodo: *periodo, Fecha: fecha})
+		var monto *float64
+		if c.Monto != nil {
+			if *c.Monto <= 0 {
+				return 0, errors.New("monto debe ser mayor a 0")
+			}
+			m := redondearMonto(*c.Monto)
+			monto = &m
+		}
+		lista = append(lista, pgsqlrepo.CobroPagar{GastoFijoID: g.ID, Periodo: *periodo, Fecha: fecha, Monto: monto})
 	}
 	if err := s.exigirAlDia(lista, hoy); err != nil {
 		return 0, err

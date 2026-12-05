@@ -966,6 +966,12 @@ definitions:
         description: PAGADO o ANULADO
         example: ANULADO
         type: string
+      monto:
+        description: |-
+          Monto realmente pagado, opcional y solo con estado PAGADO (p. ej. sueldo con descuentos). Reemplaza el monto de
+          ese movimiento; el gasto fijo de origen no cambia. Omitido = se paga el monto registrado.
+        example: 1100
+        type: number
       motivo:
         description: Motivo, obligatorio al anular
         example: Registrado por error
@@ -1172,6 +1178,12 @@ definitions:
         description: Gasto fijo
         example: 1
         type: integer
+      monto:
+        description: |-
+          Monto realmente pagado, opcional (p. ej. sueldo con descuentos por faltas). Omitido = el monto del gasto.
+          Solo afecta al egreso de ese cobro, no a la plantilla.
+        example: 1100
+        type: number
     required:
     - fecha_cobro
     - gasto_fijo_id
@@ -12106,8 +12118,10 @@ paths:
         tiene pagos atrasados sin pagarlos: los vencidos deben estar pagados o ir
         en la misma solicitud. Cada fecha debe ser un cobro real de la plantilla segun
         su frecuencia y vigencia; pagar dos veces el mismo cobro no duplica, y un
-        cobro anulado no se revive. Los cobros no indicados no se generan. Requiere
-        token Bearer con rol admin_sys.'
+        cobro anulado no se revive. Los cobros no indicados no se generan. Cada cobro
+        puede llevar `monto` con lo pagado de verdad (p. ej. un sueldo con descuentos
+        por faltas): el egreso de ese cobro queda con ese monto y la plantilla no
+        cambia. Requiere token Bearer con rol admin_sys.'
       parameters:
       - default: Bearer <token>
         description: Token Bearer
@@ -12135,7 +12149,7 @@ paths:
               type: object
         "400":
           description: 'Error de validacion: fecha que no es un cobro valido, gasto
-            inactivo, cobro anulado o fecha demasiado lejana'
+            inactivo, cobro anulado, fecha demasiado lejana o monto no positivo'
           schema:
             $ref: '#/definitions/utils.APIResponse'
         "401":
@@ -12523,9 +12537,12 @@ paths:
     patch:
       consumes:
       - application/json
-      description: Cambia el estado a PAGADO o ANULADO. Anular exige motivo; los movimientos
-        no se borran. Un egreso de compra de inventario se anula desde la compra.
-        Requiere token Bearer con rol admin_sys.
+      description: 'Cambia el estado a PAGADO o ANULADO. Anular exige motivo; los
+        movimientos no se borran. Un egreso de compra de inventario se anula desde
+        la compra. Al marcar PAGADO se puede enviar `monto` con lo pagado de verdad
+        (p. ej. un sueldo con descuentos por faltas): reemplaza el monto solo de ese
+        movimiento, no el del gasto fijo; no aplica a egresos de compras ni de planillas.
+        Requiere token Bearer con rol admin_sys.'
       parameters:
       - default: Bearer <token>
         description: Token Bearer
@@ -12559,7 +12576,7 @@ paths:
               type: object
         "400":
           description: 'Error de validacion: estado invalido, motivo requerido al
-            anular'
+            anular, monto no positivo o enviado sin PAGADO, egreso de planilla'
           schema:
             $ref: '#/definitions/utils.APIResponse'
         "401":

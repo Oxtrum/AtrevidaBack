@@ -93,6 +93,9 @@ type cambiarEstadoMovimientoRequest struct {
 	Estado string `json:"estado" binding:"required" example:"ANULADO"`
 	// Motivo, obligatorio al anular
 	Motivo *string `json:"motivo" example:"Registrado por error"`
+	// Monto realmente pagado, opcional y solo con estado PAGADO (p. ej. sueldo con descuentos). Reemplaza el monto de
+	// ese movimiento; el gasto fijo de origen no cambia. Omitido = se paga el monto registrado.
+	Monto *float64 `json:"monto" example:"1100"`
 }
 
 type gastosFijosResponse struct {
@@ -412,7 +415,7 @@ func (h *Container) PatchMovimientoFinanciero(c *gin.Context) {
 
 // PatchMovimientoFinancieroEstado godoc
 // @Summary Marcar pagado o anular movimiento
-// @Description Cambia el estado a PAGADO o ANULADO. Anular exige motivo; los movimientos no se borran. Un egreso de compra de inventario se anula desde la compra. Requiere token Bearer con rol admin_sys.
+// @Description Cambia el estado a PAGADO o ANULADO. Anular exige motivo; los movimientos no se borran. Un egreso de compra de inventario se anula desde la compra. Al marcar PAGADO se puede enviar `monto` con lo pagado de verdad (p. ej. un sueldo con descuentos por faltas): reemplaza el monto solo de ese movimiento, no el del gasto fijo; no aplica a egresos de compras ni de planillas. Requiere token Bearer con rol admin_sys.
 // @Tags Finanzas
 // @Accept json
 // @Produce json
@@ -420,7 +423,7 @@ func (h *Container) PatchMovimientoFinanciero(c *gin.Context) {
 // @Param id path int true "ID del movimiento" example(1)
 // @Param payload body cambiarEstadoMovimientoRequest true "Nuevo estado"
 // @Success 200 {object} utils.APIResponse{data=messageResponse}
-// @Failure 400 {object} utils.APIResponse "Error de validacion: estado invalido, motivo requerido al anular"
+// @Failure 400 {object} utils.APIResponse "Error de validacion: estado invalido, motivo requerido al anular, monto no positivo o enviado sin PAGADO, egreso de planilla"
 // @Failure 401 {object} utils.APIResponse "Token requerido, invalido o expirado"
 // @Failure 403 {object} utils.APIResponse "Usuario no autorizado"
 // @Failure 404 {object} utils.APIResponse "Movimiento no encontrado o ya anulado"
@@ -439,7 +442,7 @@ func (h *Container) PatchMovimientoFinancieroEstado(c *gin.Context) {
 		utils.RespondError(c, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := h.Finanzas.CambiarEstado(id, req.Estado, req.Motivo); err != nil {
+	if err := h.Finanzas.CambiarEstado(id, req.Estado, req.Motivo, req.Monto); err != nil {
 		respondTrastiendaError(c, err)
 		return
 	}
@@ -774,6 +777,9 @@ type cobroGastoFijoRequest struct {
 	GastoFijoID int `json:"gasto_fijo_id" binding:"required" example:"1"`
 	// Fecha de cobro YYYY-MM-DD (vencida o por adelantado)
 	FechaCobro string `json:"fecha_cobro" binding:"required" example:"2026-11-05"`
+	// Monto realmente pagado, opcional (p. ej. sueldo con descuentos por faltas). Omitido = el monto del gasto.
+	// Solo afecta al egreso de ese cobro, no a la plantilla.
+	Monto *float64 `json:"monto" example:"1100"`
 }
 
 type pagarGastosFijosResponse struct {
@@ -785,14 +791,14 @@ type pagarGastosFijosResponse struct {
 
 // PostPagarGastosFijos godoc
 // @Summary Pagar cobros de gastos fijos
-// @Description Crea (si no existe) y paga en un solo paso el egreso de cada cobro indicado, ya vencido o por adelantado. No se puede adelantar un gasto que tiene pagos atrasados sin pagarlos: los vencidos deben estar pagados o ir en la misma solicitud. Cada fecha debe ser un cobro real de la plantilla segun su frecuencia y vigencia; pagar dos veces el mismo cobro no duplica, y un cobro anulado no se revive. Los cobros no indicados no se generan. Requiere token Bearer con rol admin_sys.
+// @Description Crea (si no existe) y paga en un solo paso el egreso de cada cobro indicado, ya vencido o por adelantado. No se puede adelantar un gasto que tiene pagos atrasados sin pagarlos: los vencidos deben estar pagados o ir en la misma solicitud. Cada fecha debe ser un cobro real de la plantilla segun su frecuencia y vigencia; pagar dos veces el mismo cobro no duplica, y un cobro anulado no se revive. Los cobros no indicados no se generan. Cada cobro puede llevar `monto` con lo pagado de verdad (p. ej. un sueldo con descuentos por faltas): el egreso de ese cobro queda con ese monto y la plantilla no cambia. Requiere token Bearer con rol admin_sys.
 // @Tags Finanzas
 // @Accept json
 // @Produce json
 // @Param Authorization header string true "Token Bearer" default(Bearer <token>)
 // @Param payload body pagarGastosFijosRequest true "Cobros a pagar"
 // @Success 200 {object} utils.APIResponse{data=pagarGastosFijosResponse}
-// @Failure 400 {object} utils.APIResponse "Error de validacion: fecha que no es un cobro valido, gasto inactivo, cobro anulado o fecha demasiado lejana"
+// @Failure 400 {object} utils.APIResponse "Error de validacion: fecha que no es un cobro valido, gasto inactivo, cobro anulado, fecha demasiado lejana o monto no positivo"
 // @Failure 401 {object} utils.APIResponse "Token requerido, invalido o expirado"
 // @Failure 403 {object} utils.APIResponse "Usuario no autorizado"
 // @Failure 404 {object} utils.APIResponse "Gasto fijo no encontrado"
@@ -807,7 +813,7 @@ func (h *Container) PostPagarGastosFijos(c *gin.Context) {
 	}
 	cobros := make([]services.CobroPago, len(req.Cobros))
 	for i, c := range req.Cobros {
-		cobros[i] = services.CobroPago{GastoFijoID: c.GastoFijoID, FechaCobro: c.FechaCobro}
+		cobros[i] = services.CobroPago{GastoFijoID: c.GastoFijoID, FechaCobro: c.FechaCobro, Monto: c.Monto}
 	}
 	actor := consumoActor(c)
 	n, err := h.GastosFijos.PagarCobros(cobros, actor.UsuarioID, actor.UsuarioNombre)

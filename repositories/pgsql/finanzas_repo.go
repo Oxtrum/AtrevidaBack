@@ -259,7 +259,8 @@ func (r *FinanzasRepo) DeleteMovimiento(id int) error {
 	return nil
 }
 
-func (r *FinanzasRepo) CambiarEstadoMovimiento(id int, estado string, motivo *string) error {
+// CambiarEstadoMovimiento cambia el estado; monto (opcional, solo al pagar) reemplaza el monto por lo pagado de verdad.
+func (r *FinanzasRepo) CambiarEstadoMovimiento(id int, estado string, motivo *string, monto *float64) error {
 	tx, err := r.db.Beginx()
 	if err != nil {
 		return fmt.Errorf("error al cambiar estado del movimiento: %w", err)
@@ -269,8 +270,9 @@ func (r *FinanzasRepo) CambiarEstadoMovimiento(id int, estado string, motivo *st
 	res, err := tx.Exec(`
 		UPDATE movimientos_financieros
 		SET estado = $1, motivo_anulacion = CASE WHEN $1 = 'ANULADO' THEN $2 ELSE motivo_anulacion END,
+		    monto = COALESCE($4, monto),
 		    fecha_modificacion = NOW()
-		WHERE id = $3 AND estado <> 'ANULADO'`, estado, motivo, id)
+		WHERE id = $3 AND estado <> 'ANULADO'`, estado, motivo, id, monto)
 	if err != nil {
 		return fmt.Errorf("error al cambiar estado del movimiento: %w", err)
 	}
@@ -458,11 +460,13 @@ type CobroPagar struct {
 	GastoFijoID int
 	Periodo     time.Time
 	Fecha       time.Time
+	// Monto realmente pagado; nil = el monto de la plantilla (o el ya registrado si el egreso existe).
+	Monto *float64
 }
 
 // PagarCobrosGastoFijo deja PAGADO el egreso de cada cobro en una sola transaccion: si ya existe pendiente lo
-// paga; si no existe lo crea ya pagado. Pagar dos veces no duplica (indice unico gasto+periodo). Un cobro
-// anulado no se revive: devuelve error.
+// paga; si no existe lo crea ya pagado. Con Monto, el egreso queda con lo pagado de verdad. Pagar dos veces no
+// duplica (indice unico gasto+periodo). Un cobro anulado no se revive: devuelve error.
 func (r *FinanzasRepo) PagarCobrosGastoFijo(cobros []CobroPagar, usuarioID *int, usuarioNombre string) error {
 	tx, err := r.db.Beginx()
 	if err != nil {
@@ -475,14 +479,15 @@ func (r *FinanzasRepo) PagarCobrosGastoFijo(cobros []CobroPagar, usuarioID *int,
 			INSERT INTO movimientos_financieros
 				(naturaleza, clase, categoria_id, gasto_fijo_id, periodo, local_id, local_nombre, fecha, monto,
 				 descripcion, proveedor, metodo_pago, estado, id_usuario, nombre_usuario)
-			SELECT 'EGRESO', 'FIJO', g.categoria_id, g.id, $2, g.local_id, l.nombre, $3, g.monto,
+			SELECT 'EGRESO', 'FIJO', g.categoria_id, g.id, $2, g.local_id, l.nombre, $3, COALESCE($6::numeric, g.monto),
 			       g.nombre, g.proveedor, g.metodo_pago, 'PAGADO', $4, $5
 			FROM gastos_fijos g LEFT JOIN locales l ON l.id = g.local_id
 			WHERE g.id = $1
 			ON CONFLICT (gasto_fijo_id, periodo) WHERE gasto_fijo_id IS NOT NULL
-			DO UPDATE SET estado = 'PAGADO', fecha_modificacion = NOW()
+			DO UPDATE SET estado = 'PAGADO', monto = COALESCE($6::numeric, movimientos_financieros.monto),
+			              fecha_modificacion = NOW()
 			WHERE movimientos_financieros.estado = 'PENDIENTE'`,
-			c.GastoFijoID, c.Periodo, c.Fecha, usuarioID, usuarioNombre); err != nil {
+			c.GastoFijoID, c.Periodo, c.Fecha, usuarioID, usuarioNombre, c.Monto); err != nil {
 			return fmt.Errorf("error al pagar el gasto fijo: %w", err)
 		}
 		var estado string
